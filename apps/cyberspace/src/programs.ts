@@ -12,7 +12,8 @@ import { box } from './modal.js'
 import { dial, hangup } from './modem.js'
 import { PAGES_QUOTA, PAGES_TYPES, isPagesButton, normalisePagesPath } from './pages.js'
 import type { HomeKey } from './homekey.js'
-import { rewrapHome, unlockHome } from './homesync.js'
+import { restartHome, rewrapHome, unlockHome } from './homesync.js'
+import { askPrevious, confirm } from './sync.js'
 
 export interface CsHooks {
   /**
@@ -166,12 +167,17 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
       await unlock(password)
     }
     if (previous && hooks?.homeKey) {
-      // The password changed since this key was wrapped. Empty skips; the
-      // home stays local until a device that holds the key logs in.
-      const old = await readLine(p, 'Previous password: ', '*')
-      if (old) {
-        const ok = await rewrapHome(api, hooks.homeKey, old, typed).catch(() => false)
-        if (!ok) p.err('Previous password incorrect\n')
+      // The password changed since this key was wrapped.
+      // Without the previous one, the server copy can only be dropped for a new key.
+      // Declining keeps the home local; sync(1) asks for the previous password again.
+      const key = hooks.homeKey
+      p.out('Home key wrapped under an earlier password. Empty skips.\n')
+      const rewrapped = await askPrevious(p, old => rewrapHome(api, key, old, typed))
+      if (!rewrapped && await confirm(p, 'Discard the server copy and start a new home key? (y/N) ')) {
+        await restartHome(api, key, typed)
+          .catch(e => p.err(`login: ${(e as Error).message ?? String(e)}\n`))
+      } else if (!rewrapped) {
+        p.out('Home stays local. sync asks for the previous password again.\n')
       }
     }
     // The host renames the running shell's user (main.ts onAuthChange), so the

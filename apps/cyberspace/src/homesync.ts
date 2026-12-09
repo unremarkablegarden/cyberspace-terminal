@@ -159,7 +159,7 @@ export async function syncedPaths(home: string): Promise<Set<string>> {
   return new Set([...base.files.keys(), ...base.dead.keys()])
 }
 
-/** No key in hand, or a server with data but no wrap for it: login puts both right. */
+/** No key in hand, or a server with data but no wrap for it. sync(1) asks for the wrap's password; login makes a missing wrap. */
 export class HomeLocked extends Error {
   constructor() { super('home locked; login again') }
 }
@@ -414,6 +414,23 @@ export async function resetHome(api: ApiClient, key: HomeKey): Promise<void> {
   const m = await api.home.manifest()
   if (!m.key) throw new HomeLocked()
   await api.home.commit(m.rev, [])
+}
+
+/**
+ * login(1) with the previous password lost: a new key, wrapped under this password, and the server copy replaced with nothing at the revision read.
+ * The old entries opened only under the old key, so nothing readable is lost.
+ * Local files are untouched; the next run pushes the whole local home.
+ */
+export async function restartHome(api: ApiClient, key: HomeKey, password: string): Promise<void> {
+  const m = await api.home.manifest()
+  key.create()
+  try {
+    await api.home.commit(m.rev, [], await key.wrap(password))
+  } catch (e) {
+    // Kept only once its wrap is on the server, as in unlockHome.
+    key.clear()
+    throw e
+  }
 }
 
 /** The old password opens the wrap; the new one takes over. False when it does not. */

@@ -376,3 +376,5 @@
     - `Enter` Profile: `C` C-Mail, `F` Follow, `P` Poke
 - cIRC: inline `code` on the dim background, backticks hidden
 - Fixed C-Mail showing `code` with its backticks in messages (only actions had it)
+- Home sync after a password change: `login` and `sync` ask for the previous password, three tries, and explain a locked home
+- `login` with the previous password lost: discard the synced home and start a new key

@@ -23,4 +23,5 @@ Sync         supporters only. Logged in, the home follows you between
              as both, the other's beside it as <name>.1. Skipped:
              public_html, bin/docs, bin/examples, .sh_history, *.tmp.
              5 MiB, 256 files, 1 MiB per file. sync reset starts over
-             from this device; it asks.
+             from this device; it asks. After a password change, sync
+             and login ask for the previous password.
