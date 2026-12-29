@@ -261,8 +261,9 @@ export function when(at: number): string {
 export function stripMarkdown(text: string): string {
   return text
     .replace(/^#{1,6}\s+/gm, '')
-    .replace(/(\*\*|__)(.*?)\1/g, '$2')
-    .replace(/(\*|_)(.*?)\1/g, '$2')
+    // Mentions match first and are kept: underscores in a username are not emphasis.
+    .replace(/@\w+|(\*\*|__)(.*?)\1/g, (match, _marker, inner) => inner ?? match)
+    .replace(/@\w+|(\*|_)(.*?)\1/g, (match, _marker, inner) => inner ?? match)
     .replace(/~~(.*?)~~/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     // Images before links: the link rule would otherwise take the `[alt](url)` half.

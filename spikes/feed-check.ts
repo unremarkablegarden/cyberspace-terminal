@@ -25,6 +25,7 @@ eq('rule', toBlocks('a\n\n---\n\nb'), ['a', { rule: true }, 'b'])
 eq('setext not rule', toBlocks('Title\n---'), ['Title'])
 eq('image still in text', toBlocks('x ![alt](https://a/b.png) y'), ['x [IMG] y'])
 eq('bold stripped', toBlocks('**bold** and _it_'), ['bold and it'])
+eq('mention underscores kept', toBlocks('@_foo_ and @__bar__ _it_ **hi @_baz_**'), ['@_foo_ and @__bar__ it hi @_baz_'])
 eq('nested label', toBlocks('[[wiki]](https://w)'), [{ text: '[wiki]', links: [{ at: 0, len: 6, url: 'https://w' }] }])
 
 eq('splitImage inline', splitImage({}, 'a\n![p](https://img/x.png)\nb'), { src: 'https://img/x.png', rest: 'a\n\nb' })
