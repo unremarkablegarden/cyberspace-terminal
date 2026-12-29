@@ -100,9 +100,10 @@ export class ApiClient {
     return this.#refreshToken !== null
   }
 
-  async login(email: string, password: string): Promise<string> {
+  /** Throws TOTP_REQUIRED when the account has 2FA and `code` is missing. */
+  async login(email: string, password: string, code?: string): Promise<string> {
     const r = await this.request<{ idToken: string; refreshToken: string }>(
-      'POST', '/v1/auth/login', { email, password }, { auth: false })
+      'POST', '/v1/auth/login', { email, password, code }, { auth: false })
     this.#idToken = r.idToken
     this.#refreshToken = r.refreshToken
     this.storage.set(r.refreshToken)

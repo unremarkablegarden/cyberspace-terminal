@@ -5,7 +5,7 @@
 // finger(1) layout with the bio as Plan. A successful login dials in (modem.ts).
 
 import { dec, fs, paths, readLine, type Proc, type Program } from '@cyberspace/kernel'
-import { FormPopup, NORMAL, wrap } from '@cyberspace/tui'
+import { FormPopup, NORMAL, clear, wrap, type FormError, type FormOptions } from '@cyberspace/tui'
 import { ApiClient, ApiError } from './api.js'
 import { SILENT, type ChatSound } from './chat.js'
 import { box } from './modal.js'
@@ -75,9 +75,12 @@ function fail(p: Proc, name: string, e: unknown): number {
 function loginError(e: unknown): string | null {
   if (!(e instanceof ApiError)) return null
   if (e.status === 401) return 'Login incorrect'
+  if (e.code === 'TOTP_INVALID') return 'Code incorrect'
   if (e.code === 'EMAIL_NOT_VERIFIED') return 'E-mail not verified; verify at cyberspace.online'
   return null
 }
+
+const needsCode = (e: unknown): boolean => e instanceof ApiError && e.code === 'TOTP_REQUIRED'
 
 const when = (v: unknown): string => {
   const d = typeof v === 'number' || typeof v === 'string' ? new Date(v) : null
@@ -121,27 +124,57 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
             await new Promise(res => setTimeout(res, 1000 / 240))
           }
         }
+        const bounds = { x: 0, y: 0, w: tty.cols, h: Math.floor(tty.rows / 2) }
+        const onFeedback: FormOptions['onFeedback'] = kind => {
+          if (kind === 'move' || kind === 'submit') snd.tick()
+          else if (kind === 'edge' || kind === 'fail') snd.beep(220)
+          else if (kind === 'cancel') snd.blip(420)
+        }
+        const refusal = (e: unknown, field: number): FormError => ({
+          message: loginError(e)
+            ?? (e as { reason?: string; message?: string }).reason ?? (e as Error).message ?? String(e),
+          clear: [field],
+        })
+        // The two-factor code, in a box that takes the place of the login form. False when dismissed.
+        const askCode = (submit: (code: string) => Promise<unknown>) => new Promise<boolean>(resolve => {
+          const r = form.rect(s)
+          clear(s, { ...r, w: r.w + 1, h: r.h + 1 })
+          stack.push(new FormPopup({
+            title: 'LOGIN',
+            // Six digits and the space some authenticators show between them.
+            fields: [{ label: 'Code:', maxLength: 7 }],
+            shadow: true,
+            pending: 'Authenticating...',
+            bounds,
+            onSubmit: ([code]) => submit(code).then(() => null, e => refusal(e, 0)),
+            onDone: v => { stack.pop(); resolve(v !== null) },
+            onRepaint: repaint,
+            onFeedback,
+          }))
+          repaint()
+        })
         const form: FormPopup = new FormPopup({
           title: 'LOGIN',
           fields: [{ label: 'E-Mail:', value: p.argv[1] }, { label: 'Password:', mask: '*' }],
           shadow: true,
           pending: 'Authenticating...',
           // The upper half, so the log fits beneath.
-          bounds: { x: 0, y: 0, w: tty.cols, h: Math.floor(tty.rows / 2) },
-          onSubmit: ([email, password]) => api.login(email.trim(), password).then(
-            () => { form.notice('Access granted'); return unlock(password).then(() => dial(line, snd)).then(() => null) },
-            e => ({
-              message: loginError(e)
-                ?? (e as { reason?: string; message?: string }).reason ?? (e as Error).message ?? String(e),
-              clear: [1],
-            })),
+          bounds,
+          onSubmit: async ([email, password]) => {
+            try {
+              await api.login(email.trim(), password)
+            } catch (e) {
+              if (!needsCode(e)) return refusal(e, 1)
+              if (!await askCode(code => api.login(email.trim(), password, code))) return { message: '', clear: [1] }
+            }
+            form.notice('Access granted')
+            await unlock(password)
+            await dial(line, snd)
+            return null
+          },
           onDone: v => done(v && v[0].trim()),
           onRepaint: repaint,
-          onFeedback: kind => {
-            if (kind === 'move' || kind === 'submit') snd.tick()
-            else if (kind === 'edge' || kind === 'fail') snd.beep(220)
-            else if (kind === 'cancel') snd.blip(420)
-          },
+          onFeedback,
         })
         return form
       })
@@ -155,7 +188,12 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
       const password = await readLine(p, 'Password: ', '*')
       if (password === null) return 1
       try {
-        username = await api.login(email, password)
+        username = await api.login(email, password).catch(async e => {
+          if (!needsCode(e)) throw e
+          const code = await readLine(p, 'Code: ')
+          return code ? api.login(email, password, code) : null
+        })
+        if (username === null) return 1
       } catch (e) {
         const known = loginError(e)
         if (known) {
