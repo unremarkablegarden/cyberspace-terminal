@@ -142,7 +142,7 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
           stack.push(new FormPopup({
             title: 'LOGIN',
             // Six digits and the space some authenticators show between them.
-            fields: [{ label: 'Code:', maxLength: 7 }],
+            fields: [{ label: '2FA code:', maxLength: 7 }],
             shadow: true,
             pending: 'Authenticating...',
             bounds,
@@ -190,7 +190,7 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
       try {
         username = await api.login(email, password).catch(async e => {
           if (!needsCode(e)) throw e
-          const code = await readLine(p, 'Code: ')
+          const code = await readLine(p, '2FA code: ')
           return code ? api.login(email, password, code) : null
         })
         if (username === null) return 1
