@@ -95,6 +95,8 @@ own version — the API compares hashes over bytes.
 
 - **Recall** hides a program. The author's, reversible, and the record and its
   history stay. Copies already installed are unaffected.
+- **Publish** and restore are for supporters. Recall and delete are open to any
+  author, so a former supporter can take a program down.
 - **Takedown** is a moderator's. The record freezes: not publishable, not
   restorable, not deletable, until reinstated.
 - **Delete** (`DELETE /:id?purge=1`) removes the record, releases and all. It is

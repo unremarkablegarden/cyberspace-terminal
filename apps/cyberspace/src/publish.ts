@@ -33,12 +33,16 @@ const EXAMPLES = ['hello', 'roll', 'clock', 'river', 'news', 'count']
 const B = (s: string): string => `\x1b[1m${s}\x1b[0m`
 const D = (s: string): string => `\x1b[2m${s}\x1b[0m`
 
-/** Actions available for this program in its current state, most likely first. */
-function verbs(p: StoredProgram): Verb[] {
+/**
+ * Actions available for this program in its current state, most likely first.
+ * Publish and restore are for supporters, as the API enforces. Recall and
+ * delete are not, so a former supporter can take a program down.
+ */
+export function verbs(p: StoredProgram, supporter: boolean): Verb[] {
   if (p.takenDown) return []
   // Never published: publish is the only action, and there is no record to
   // delete — the registry has never heard of the file.
-  if (p.release < 1) return ['publish']
+  if (p.release < 1) return supporter ? ['publish'] : []
 
   const out: Verb[] = p.published
     // Live. Replace is offered only when the source has changed; otherwise the
@@ -50,7 +54,7 @@ function verbs(p: StoredProgram): Verb[] {
 
   // Last, because it is the only irreversible action on the list.
   out.push('delete')
-  return out
+  return supporter ? out : out.filter(v => v === 'recall' || v === 'delete')
 }
 
 /** One selector row, e.g. `bin/starfield   v3  grid  live`, which doubles as a status listing. */
@@ -126,7 +130,7 @@ function consequences(p: StoredProgram, verb: Verb, author: string): string[] {
       'It leaves browse and nobody new can install it.',
       'Anyone who already did keeps their copy.',
       '',
-      'You can restore it or publish again later.',
+      'Supporters can restore it or publish again later.',
     ]
   }
   return [
@@ -321,7 +325,11 @@ export function publishProgram(api: ApiClient, snd: ChatSound = SILENT): Program
       }
     }
 
-    const options = verbs(program)
+    const options = verbs(program, api.supporter)
+    if (!options.length && !program.takenDown) {
+      p.err('publish: publishing programs is for supporters\n')
+      return 1
+    }
     if (!options.length) {
       snd.beep(220, 0.12)
       p.out(`${program.name} was taken down by a moderator\n`)
@@ -330,7 +338,8 @@ export function publishProgram(api: ApiClient, snd: ChatSound = SILENT): Program
     }
 
     let verb = options[0]!
-    if (options.length > 1) {
+    // Delete alone is still chosen from the list: the command typed was publish.
+    if (options.length > 1 || verb === 'delete') {
       const picked = await chooseVerb(p, snd, program, options)
       if (!picked) {
         p.out(D('nothing published') + '\n')

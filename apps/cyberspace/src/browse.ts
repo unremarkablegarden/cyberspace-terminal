@@ -681,7 +681,7 @@ class BrowseScreen {
       'Nobody new can install it. Anyone who already',
       'did keeps their copy.',
       '',
-      'You can publish it again whenever you like.',
+      'Supporters can publish it again later.',
     ])
     if (!ok) {
       this.status = 'still published'

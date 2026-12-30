@@ -69,7 +69,8 @@ PUBLISHING
 ~/bin is private until something is published.
 
 publish puts a program in the gallery under the author's name, where any
-member can read its source, run it once, or install a copy.
+member can read its source, run it once, or install a copy. Publishing
+is for supporters.
 
 A description is required, 256 characters at most. It is read out of the
 source, and it is the one line the gallery shows:
@@ -84,7 +85,8 @@ belongs to whoever installed it and stays. delete removes the record.
 
 LIMITS
 
-Twenty programs, 128 KB each. Supporters get a hundred at 1 MB.
+A hundred published programs, 1 MB each. import takes files up to
+128 KB, or 1 MB for supporters.
 
 
   less ~/bin/docs/API.txt        how to write one
