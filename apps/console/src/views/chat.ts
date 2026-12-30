@@ -194,7 +194,7 @@ abstract class LogView extends View {
     p.text(3 + t.caret - from, y + 1, t.value[t.caret] ?? ' ', NORMAL, 1)
     p.text(w - 9, y + 1, '  SEND  ', DIM, 1)
     p.hit('send', { x: w - 9, y, w: 9, h: 3 }, () => this.submit())
-    p.field = { x: 0, y, w: w - 9, h: 3, padX: 3, padY: 1 }
+    p.fields.push({ x: 0, y, w: w - 9, h: 3, padX: 3, padY: 1, spec: this.text })
   }
 
   override submit(): void {
@@ -243,6 +243,7 @@ const HEARTBEAT_MS = 30_000
 export class RoomView extends LogView {
   readonly title = 'cIRC'
   readonly module: Module = 'cIRC'
+  override get mark(): string[] { return ['cIRC', this.want ?? this.room?.slug ?? ''] }
   protected readonly surface = 'chat'
 
   private rooms: Room[] = []
@@ -413,6 +414,7 @@ class RoomsView extends View {
 export class MailView extends View {
   readonly title = 'C-MAIL'
   readonly module: Module = 'C-MAIL'
+  override get mark(): string[] { return ['C-MAIL'] }
 
   private rows: Conversation[] = []
   private unwatch: (() => void) | null = null
@@ -468,6 +470,7 @@ export class MailView extends View {
 export class MailThreadView extends LogView {
   readonly title = 'C-MAIL'
   readonly module: Module = 'C-MAIL'
+  override get mark(): string[] { return ['mail', this.who] }
   protected readonly surface = 'dm'
   private id: string | null = null
 

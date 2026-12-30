@@ -6,6 +6,8 @@ declare module '@cyberspace/crt' {
     crt: any
     canvas: HTMLCanvasElement
     /** Show another grid on the tube, or `term` again with null. */
+    /** Uniform values laid over the preset while the terminal's grid is shown. */
+    overrides: Record<string, number> | null
     show(view: { term: unknown; aspect: number; params?: Record<string, number> } | null): void
   }
   export function mount(canvas: HTMLCanvasElement, program: unknown): Promise<CrtScreen>

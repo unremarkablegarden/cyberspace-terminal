@@ -39,6 +39,9 @@ export const FACE_ASPECT: number
 export class Term extends CellGrid {
   w: number
   h: number
+  /** Width over height of the face the grid is shown on. */
+  face: number
+  resize(cols: number, rows: number, face: number): void
   /** Height over width of a source pixel on the face. See term.js. */
   readonly stretch: number
   fb: Uint8Array

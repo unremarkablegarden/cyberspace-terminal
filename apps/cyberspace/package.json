@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./data": "./src/data.ts"
+    "./data": "./src/data.ts",
+    "./chess": "./src/chess/index.ts"
   },
   "dependencies": {
     "@cyberspace/compat": "workspace:*",

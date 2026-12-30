@@ -58,6 +58,16 @@ export class Surface implements Grid {
     this.inv = new Uint8Array(cols * rows)
   }
 
+  /** A new size, blank. The next render sends every cell. */
+  resize(cols: number, rows: number): void {
+    this.cols = cols
+    this.rows = rows
+    this.chars = new Array(cols * rows).fill(' ')
+    this.attrs = new Uint8Array(cols * rows)
+    this.inv = new Uint8Array(cols * rows)
+    this.invalidate()
+  }
+
   clear(attr = NORMAL): void {
     this.chars.fill(' ')
     this.attrs.fill(attr)

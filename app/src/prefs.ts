@@ -27,7 +27,7 @@ export function writeAudio(a: Audio): void {
 export const SAVER_MINUTES = ['1', '2', '5', '10', '15', '30']
 
 export function saverPrefs(): ScreensaverPrefs {
-  const fallback: ScreensaverPrefs = { enabled: true, minutes: 10, saver: SAVER_NAMES[0] }
+  const fallback: ScreensaverPrefs = { enabled: false, minutes: 10, saver: SAVER_NAMES[0] }
   try {
     return { ...fallback, ...JSON.parse(store.get('screensaver', '')) as Partial<ScreensaverPrefs> }
   } catch {

@@ -7,7 +7,7 @@
 // The player is white and the machine is black. Arrow keys move a cursor over
 // the board, Enter picks up a piece, and the squares the piece can reach are
 // marked. Enter on a marked square plays the move. The rules live in
-// chess/rules.ts and the machine player in chess/engine.ts; this file
+// apps chess/rules.ts and the machine player in chess/engine.ts; this file
 // turns keys into moves and moves into cells.
 
 import type { CrtScreen } from '@cyberspace/crt'
@@ -20,24 +20,12 @@ import {
 import { grid } from './grid'
 import type { Overlay } from './input'
 import {
-  applyMove, getMoves, getPiece, isCheck, newChessState,
-  resultOf, sameSquare, timeoutResult,
-  type Color, type GameResult, type Move, type Piece, type Square,
-} from './chess/rules'
-import { TIME_CONTROLS, formatClock, remaining, switchClock, timeLabel, type Clock } from './chess/clock'
+  TIME_CONTROLS, PendingChessMultiplayer, applyMove, formatClock, gamesOf, getMoves, getPiece, isCheck, moveRows, newChessState,
+  remaining, replay, resultOf, sameSquare, san, switchClock, timeLabel, timeoutResult,
+  type ChatLine, type ChessGameSnapshot, type ChessInvite, type ChessMultiplayerGame, type ChessMultiplayerTransport, type ChessRoomEvent,
+  type Clock, type Color, type GameResult, type LobbyGame, type LobbyView, type Move, type MultiplayerFriend, type Piece, type Square,
+} from '@cyberspace/apps/chess'
 import { ChessEngine } from './chess/engine'
-import { replay, san } from './chess/san'
-import {
-  PendingChessMultiplayer,
-  type ChessInvite,
-  type ChessMultiplayerGame,
-  type ChessMultiplayerTransport,
-  type ChatLine,
-  type ChessGameSnapshot,
-  type ChessRoomEvent,
-  type LobbyView,
-  type MultiplayerFriend,
-} from './chess/multiplayer'
 import chessLogoUrl from './chess/assets/chess-logo.png?url'
 import bishopSvg from './chess/svg/bishop.svg?raw'
 import blackBishopSvg from './chess/svg/black-bishop.svg?raw'
@@ -285,6 +273,9 @@ export class Chess implements Overlay, Screen {
     this.pendingInvites.delete(invite.inviteId)
     this.showIncomingInvite(invite)
   }
+
+  /** The console answers this invite. */
+  forget(inviteId: string): void { this.pendingInvites.delete(inviteId) }
 
   onKey(e: KeyInput): boolean {
     if (e.metaKey || e.ctrlKey || e.altKey) return false
@@ -1733,34 +1724,8 @@ function rasterSvg(
   return { cols, rows, cells }
 }
 
-type LobbyGame = { gameId: string; names: string[] }
-
-/** Games with both players in the lobby list. A game with one player is a challenge still waiting for an answer. */
-function gamesOf(users: MultiplayerFriend[]): LobbyGame[] {
-  const games = new Map<string, LobbyGame>()
-  for (const user of users) {
-    if (user.status !== 'playing' || !user.gameId) continue
-    const game = games.get(user.gameId) ?? { gameId: user.gameId, names: [] }
-    game.names.push(user.displayName ?? user.username ?? user.userId)
-    games.set(user.gameId, game)
-  }
-  return [...games.values()].filter(game => game.names.length > 1)
-}
-
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-/** Full moves, one per entry: `12. Nf3     Nc6`, or `12. Nf3 Nc6` without `columns`. */
-function moveRows(history: readonly string[], columns = true): string[] {
-  const rows: string[] = []
-  for (let i = 0; i < history.length; i += 2) {
-    const number = `${i / 2 + 1}.`
-    const white = history[i]!
-    const black = history[i + 1] ?? ''
-    rows.push((columns ? `${number.padEnd(4)}${white.padEnd(8)}${black}` : `${number} ${white} ${black}`).trimEnd())
-  }
-  return rows
 }
 
 function squareName(square: Square): string {

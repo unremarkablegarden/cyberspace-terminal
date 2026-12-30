@@ -74,6 +74,8 @@ export interface Setting {
    * For a value that cannot be previewed, such as GRID, which reloads the page.
    */
   onEnter?: boolean
+  /** The values are steps of one quantity, lowest first. The console draws these as a fader. */
+  level?: boolean
 }
 
 /**

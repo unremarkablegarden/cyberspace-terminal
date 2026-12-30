@@ -8,35 +8,38 @@ import { mount, type CrtScreen } from '@cyberspace/crt'
 import { RENDER, GRID } from '@cyberspace/crt/config'
 import { Sound } from '@cyberspace/crt/audio'
 import { standby, strike, implode, Aborted, type StandbyMenu } from '@cyberspace/crt/effects'
+import type { Term } from '@cyberspace/crt/term'
 import { bootSequence } from '@cyberspace/crt/boot'
 import { loadFamily, loadFallback, familyOf } from '@cyberspace/crt/fonts'
 import { Tty, bytes, type Proc, type Kernel } from '@cyberspace/kernel'
-import { ApiClient, HomeKey, MAIL_ID, noticeInView, noticeText, openLine, type InboxService, type Notice } from '@cyberspace/apps'
+import { ApiClient, HomeKey, MAIL_ID, noticeInView, noticeText, openLine, type CsHooks, type InboxService, type Notice } from '@cyberspace/apps'
 import { fs } from '@zenfs/core'
 import { syncTerm } from './vt'
 import { Baud } from './baud'
 import { VERSION } from './changelog'
-import { ANDROID_TABLET, API_URL, COLD_AFTER, COLS, CPS, ENV, GRID_SIZE, MAC, MOBILE, ROWS, SOUNDS, STORE_PREFIX, TABLET, homeOf, pathOf } from './config'
+import { API_URL, COLD_AFTER, COLS, CPS, ENV, GRID_SIZE, MAC, MOBILE, PHONE, ROWS, SOUNDS, STORE_PREFIX, TABLET, homeOf, pathOf, setGrid } from './config'
 import { store } from './store'
 import { grid, withGrid } from './grid'
 import { pictureHost, standbyArt } from './image'
 import { bootMachine } from './machine'
 import { writeMotd } from './motd'
-import { ConfigBox, reapplySettings, restoreSettings } from './settings'
+import { ConfigBox, reapplySettings, restoreSettings, settings } from './settings'
 import { SettingsSync } from './prefsync'
 import { Screensaver } from './saver'
 import { Doom } from './doom'
 import { doomsdayProgram } from './doomsday'
 import { JobPalette } from './palette'
 import { Chess } from './chess'
-import { PartyKitChessMultiplayer } from './chess/multiplayer'
+import { PartyKitChessMultiplayer } from '@cyberspace/apps/chess'
+import { pieceArt } from './chess/art'
+import { ChessEngine } from './chess/engine'
 import { Launcher, launchables } from './launcher'
 import { NoticeBar } from './bar'
-import { Desk } from './desk'
+import { Desk, TUBE } from './desk'
 import { saverPrefs } from './prefs'
 import { Scrollback } from './scrollback'
 import { Keyboard } from './input'
-import { KeyBar } from './keybar'
+import { BIG_H, KeyBar } from './keybar'
 import { parseSession, runSession, SESSION_VERSION, type TerminalSession } from './session'
 import { armUpdates, rebootOnto, updateWaiting } from './update'
 
@@ -118,7 +121,7 @@ const xt = new Terminal({ cols: COLS, rows: ROWS, scrollback: 1000, allowPropose
 const ser = new SerializeAddon()
 xt.loadAddon(ser)
 
-const scroll = new Scrollback(xt, ROWS, snd)
+const scroll = new Scrollback(xt, () => ROWS, snd)
 const tx = new Baud(data => { scroll.reset(); xt.write(data) }, CPS, 'char')
 // A held key drops its repeat click; instead the screen change the repeat causes
 // bleeps. repeatAt is the time of the last auto-repeat keydown, cleared on a
@@ -157,6 +160,9 @@ let halted = false
 let killSession: (() => void) | null = null
 /** The running shell, for the working directory a parked session keeps. */
 let shell: Proc | null = null
+/** Resolves once the filesystems are mounted and the kernel is up. */
+let up!: () => void
+const ready = new Promise<void>(res => { up = res })
 /** The kernel, once it is up. Null while it is still booting. */
 let machine: Kernel | null = null
 /** Non-null only while the cold-boot sequence plays; ^C aborts it. */
@@ -175,6 +181,71 @@ let mode: Mode = savedMode === 'console' ? 'console' : 'terminal'
 /** The choice on the standby screen. */
 const menu: StandbyMenu = { options: ['CONSOLE', 'TERMINAL'], selected: MODES.indexOf(mode) }
 let desk: Desk | null = null
+/** The grid standby and the boot sequence draw on: the console's on a phone, else the terminal's. */
+let bootTerm: Term | null = null
+
+/** Height in CSS px of a terminal grid cut to the console's size. 0 for the usual 4:3 one. */
+let tall = 0
+/** That grid as it was cut, with the soft keyboard down. */
+let boot = { cols: 0, rows: 0, height: 0 }
+let keys: KeyBar | null = null
+
+/** Give the terminal the console's size. Before the shell starts, as the tty is not resized later. */
+function matchConsole(s: CrtScreen): void {
+  const g = desk?.terminalGrid(PHONE ? BIG_H : 0)
+  if (!g) return
+  tall = cutTo = g.height
+  boot = g
+  setGrid(g.cols, g.rows)
+  xt.resize(g.cols, g.rows)
+  tty.cols = g.cols
+  tty.rows = g.rows
+  s.term.resize(g.cols, g.rows, g.face)
+  s.overrides = TUBE
+  const root = document.documentElement
+  root.style.setProperty('--tall', `${g.height}px`)
+  root.classList.add('tall')
+  keys?.showEnter()
+}
+
+/** The slot's height the terminal was last cut to, and since when the slot has had another. */
+let cutTo = 0
+let slotAt = { h: 0, at: 0 }
+/** The slot height settles for this long before a new cut, as the soft keyboard slides in. */
+const SETTLE_MS = 120
+
+/**
+ * Cut the console-sized terminal to the room above the soft keyboard, for a
+ * program that takes a new size (edit, directory). For any other it goes back
+ * to the boot size and followCaret() moves it.
+ */
+function fitTerminal(s: CrtScreen, now: number): void {
+  if (!PHONE || desk?.open || grid.locked) return
+  const room = canvas.parentElement!.clientHeight
+  if (room !== slotAt.h) { slotAt = { h: room, at: now }; return }
+  if (now - slotAt.at < SETTLE_MS) return
+  const want = tty.resizable ? Math.min(boot.height, room) : boot.height
+  if (want === cutTo) return
+  const rows = Math.max(8, Math.floor(boot.rows * want / boot.height))
+  cutTo = tall = want
+  xt.resize(boot.cols, rows)
+  s.term.resize(boot.cols, rows, canvas.clientWidth / want)
+  document.documentElement.style.setProperty('--tall', `${want}px`)
+  setGrid(boot.cols, rows)
+  tty.resize(boot.cols, rows)
+}
+
+/** With the soft keyboard up, move the console-sized terminal so the caret shows, or its middle without one. */
+let shift = 0
+function followCaret(s: CrtScreen): void {
+  const room = canvas.parentElement!.clientHeight
+  const over = PHONE && tall && !desk?.open ? Math.max(0, tall - room) : 0
+  const at = s.term.showCursor ? (s.term.cy + 1) / s.term.rows * tall - room * 0.7 : over / 2
+  const to = Math.round(Math.max(0, Math.min(over, at)))
+  if (to === shift) return
+  shift = to
+  canvas.style.transform = to ? `translateY(${-to}px)` : ''
+}
 
 /** Show the console and boot into it from now on. */
 function openConsole(): void {
@@ -186,9 +257,15 @@ function openConsole(): void {
 /**
  * A key or a press in standby. C and T choose, the arrows and Tab move, and any
  * other key or a press off the menu takes the option already selected.
+ *
+ * A phone has no key bar during the boot sequence, so there a press skips it, as ^C does.
  */
 function powerOn({ key, press }: { key?: string; press?: PointerEvent }): boolean {
-  if (!standbyAbort) return false
+  if (!standbyAbort) {
+    if (!press || !bootAbort || !desk?.staged) return false
+    bootAbort.abort()
+    return true
+  }
   if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Tab') {
     menu.selected = key === 'ArrowLeft' ? 0 : key === 'ArrowRight' ? 1 : 1 - menu.selected
     menu.redraw?.()
@@ -200,7 +277,7 @@ function powerOn({ key, press }: { key?: string; press?: PointerEvent }): boolea
   else if (press) {
     const b = canvas.getBoundingClientRect()
     const p = screen.crt.locate((press.clientX - b.left) / b.width, (press.clientY - b.top) / b.height) as { x: number; y: number }
-    const { term } = screen
+    const term = bootTerm ?? screen.term as Term
     const at = menu.at?.(
       Math.floor((p.x * term.w - term.padX) / term.advance), Math.floor((p.y * term.h - term.padY) / term.font.cellH)) ?? -1
     if (at >= 0) menu.selected = at
@@ -222,6 +299,8 @@ let barOverChess = false
 let launcher: Launcher | null = null
 /** The notification service, once the kernel has made it. */
 let inbox: InboxService | null = null
+/** Home mount and first sync after a login in the console. Null while the kernel boots, which runs both itself. */
+let afterLogin: CsHooks['onAuth'] | null = null
 const bar = new NoticeBar(
   MAC ? 'CMD-I' : 'CTRL-I',
   // circ's mention tone.
@@ -449,6 +528,12 @@ const SESSION_SCROLLBACK = 200
  * keystroke, and nothing needs saving that is not already rendered.
  */
 function saveSession(): void {
+  if (halted) store.remove('console.parked')
+  else {
+    desk?.park()
+    // The boot after a long visit is warm too: COLD_AFTER counts from here.
+    if (live) store.set('lastSeen', String(Date.now()))
+  }
   // Halted, or never booted. Removing the key stops a stale session making the
   // next reboot look like a flicker.
   if (halted || !machine || !shell) {
@@ -497,19 +582,49 @@ let last = 0
 const program = {
   async init(s: CrtScreen): Promise<void> {
     screen = s
+    // After a new font, and after a new grid size.
+    const applied = [() => void writeMotd(api.username), () => location.reload()] as const
+    const online = new PartyKitChessMultiplayer({
+      // Dev uses the live world Worker too, so local and deployed terminals share one lobby.
+      baseUrl: 'https://world.cyberspace.online',
+      token: () => api.token(),
+      profile: () => (api.userId
+        ? { userId: api.userId, username: api.username ?? undefined, displayName: api.username ?? undefined }
+        : null),
+    })
     desk = new Desk({
-      screen, snd, api,
+      screen, snd, api, homeKey,
+      signedIn: () => { void Promise.resolve(afterLogin?.(api.username)).catch(() => {}) },
+      // The order of logout(1): the last sync needs the token, and the key goes with the session.
+      signOut: async () => {
+        machine?.jobs.killAll()
+        await flushHome().catch(() => {})
+        homeKey.clear()
+        api.logout()
+      },
+      files: {
+        home: () => homeOf(api.username),
+        list: async dir => {
+          await ready
+          const names = await fs.promises.readdir(dir)
+          return Promise.all(names.map(async name => {
+            const st = await fs.promises.stat(`${dir}/${name}`)
+            return { name, dir: st.isDirectory(), size: st.size, at: st.mtimeMs }
+          }))
+        },
+        read: async path => await fs.promises.readFile(path, 'utf8') as string,
+        write: (path, text) => fs.promises.writeFile(path, text),
+      },
+      chess: { online, player: () => new ChessEngine(), pieces: pieceArt },
       inbox: () => inbox,
       launch: launchLine,
       busy: () => !!machine?.jobs.fg,
-      settings: () => {
-        config?.toggle()
-        return config?.closed() ?? Promise.resolve()
-      },
+      settings: () => settings(s, snd, ...applied),
       wake: () => keyboard.wake(),
-      onSwitch: up => {
+      onSwitch: (up, typing) => {
         document.documentElement.classList.toggle('console', up)
-        keyboard.softInput(!up)
+        // Under a console boot the key bar has an Enter, so only an editor raises the soft keyboard.
+        keyboard.softInput(!up, !tall || typing)
       },
     }, document.getElementById('slot')!)
     void snd.load()
@@ -517,7 +632,7 @@ const program = {
 
     restoreSettings(s, snd)
     // A warm reload: pagehide parks the session, and it resumes at the new size.
-    config = new ConfigBox(s, snd, () => void writeMotd(api.username), () => location.reload())
+    config = new ConfigBox(s, snd, ...applied)
     // A pull during the boot animation waits for it: a font swap changes the
     // cell size under a sequence laid out for the old one.
     let booted!: () => void
@@ -530,18 +645,12 @@ const program = {
     saver = new Screensaver(s, snd, () => halted || !live)
     doom = new Doom(s, snd, waitForDrain)
     launcher = new Launcher(s, snd)
-    chess = new Chess(s, snd, new PartyKitChessMultiplayer({
-      // Dev uses the live world Worker too, so local and deployed terminals share one lobby.
-      baseUrl: 'https://world.cyberspace.online',
-      token: () => api.token(),
-      profile: () => (api.userId
-        ? { userId: api.userId, username: api.username ?? undefined, displayName: api.username ?? undefined }
-        : null),
-    }), invite => {
+    chess = new Chess(s, snd, online, invite => {
       const from = invite.fromName || invite.fromUserId
       if (desk?.open) {
-        // The invitation opens in the terminal, where Chess is drawn.
-        desk.announce(null, `${from} wants to play Chess`, 'chess', () => chess?.openInvite(invite))
+        // The console has a table of its own.
+        chess?.forget(invite.inviteId)
+        desk.invited(invite)
         return
       }
       bar.show({
@@ -567,6 +676,11 @@ const program = {
       if (Date.now() - lastActive >= Math.max(1, prefs.minutes) * 60_000) void saver?.start()
     }, 5000)
 
+    // Cold start: first visit, or away longer than COLD_AFTER.
+    const cold = Date.now() - Number(store.get('lastSeen', '0')) > COLD_AFTER
+    // On a phone standby and the boot fill the screen as the console does. A warm boot into the console does everywhere.
+    const staged = (cold ? PHONE : mode === 'console') ? desk.stage() : null
+
     // Load the saved font before the first paint, so no frame renders in the default.
     const savedFont = store.get('font', 'terminus-8x16')
     if (savedFont !== 'terminus-8x16') {
@@ -574,8 +688,6 @@ const program = {
       s.crt.setSource(s.term.w, s.term.h)
     }
 
-    // Cold start: first visit, or away longer than COLD_AFTER.
-    const cold = Date.now() - Number(store.get('lastSeen', '0')) > COLD_AFTER
     // The kernel boots while the animation plays. bootMachine never touches the grid.
     const kernelP = bootMachine({
       api,
@@ -594,6 +706,7 @@ const program = {
       saveFile,
       drafts,
       onHome: flush => { flushHome = flush },
+      onLogin: after => { afterLogin = after },
       onInbox: svc => {
         inbox = svc
         svc.hooks.onNotice = announce
@@ -609,6 +722,7 @@ const program = {
       ? Promise.race([api.resume(), new Promise<null>(res => setTimeout(() => res(null), 5000))])
       : Promise.resolve(null)
 
+    const term = bootTerm = await staged ?? s.term as Term
     if (cold) {
       const gate = new AbortController()
       const abort = new AbortController()
@@ -619,22 +733,26 @@ const program = {
         // Standby until a choice is made. An AudioContext unlocks only on a user
         // gesture, so a cold boot taken unprompted plays none of its sequence.
         // The picture takes two thirds of the free rows; the four rows of text and the four of the menu sit under it.
-        const grid = await standbyArt(s.term, '/standby.png', s.term.cols, Math.floor((s.term.rows - 10) * 2 / 3)).catch(() => undefined)
-        await standby(s.term, gate.signal, grid?.art, menu)
+        // The console's grid has square pixels, so its pictures are not stretched.
+        const face = desk?.staged ? { font: term.font, advance: term.advance, stretch: 1 } : s.term
+        const grid = await standbyArt(face, '/standby.png', term.cols, Math.floor((term.rows - 10) * 2 / 3)).catch(() => undefined)
+        await standby(term, gate.signal, grid?.art, menu)
         grid?.release()
         standbyAbort = null
-        bootAbort = abort
+        // The console opens at once; the boot sequence belongs to the terminal.
+        if (mode === 'terminal') bootAbort = abort
         await snd.unlock()
         snd.powerOn()
+        if (mode === 'console') return
         void snd.bootup()
         try {
-          await strike(s.term, snd, abort.signal)
-          await bootSequence(s.term, snd, abort.signal, { version: VERSION })
+          await strike(term, snd, abort.signal)
+          await bootSequence(term, snd, abort.signal, { version: VERSION, tty: { cols: COLS, rows: ROWS } })
         } catch (err) {
           if (!(err instanceof Aborted)) throw err
           // Aborted by ^C rather than failed: stop the chime and clear to the prompt.
           snd.stopBootup()
-          s.term.clear()
+          term.clear()
         }
       })
       standbyAbort = null
@@ -646,7 +764,10 @@ const program = {
     store.set('lastSeen', String(Date.now()))
     booted()
     // Before the session resumes: the board says so while it waits.
-    if (mode === 'console') void desk?.show()
+    if (mode === 'console') {
+      void desk?.show()
+      matchConsole(s)
+    } else if (desk?.staged) desk.unstage()
     else keyboard.softInput(true)
 
     const kernel = await kernelP
@@ -655,6 +776,7 @@ const program = {
     await resumed
     await writeMotd(api.username)
     machine = kernel
+    up()
 
     // Dev-only debug handle. A production page shares its realm with untrusted
     // user programs, so a live reference here is reachable by any of them; api
@@ -693,6 +815,10 @@ const program = {
 
   frame(s: CrtScreen, t: number): void {
     desk?.frame(performance.now())
+    if (tall) {
+      fitTerminal(s, performance.now())
+      followCaret(s)
+    }
     // `t` is seconds since boot; Baud.drain takes milliseconds.
     const dt = last ? (t - last) * 1000 : 0
     last = t
@@ -789,9 +915,9 @@ try {
   // Off until the terminal is chosen; see softInput().
   keyboard.softInput(false)
   await mount(canvas, program)
-  if (MOBILE || ANDROID_TABLET) {
+  if (PHONE) {
     document.documentElement.classList.add('phone')
-    const keys = new KeyBar(document.getElementById('keys')!, keyboard, {
+    keys = new KeyBar(document.getElementById('keys')!, keyboard, {
       screen: () => {
         const buf = xt.buffer.active
         const top = buf.baseY - scroll.back
@@ -801,7 +927,8 @@ try {
       },
       paste: text => keyboard.paste(text),
     })
-    keyboard.wireSoftKeyboard(document.getElementById('slot')!, () => keys.takeCtrl())
+    keyboard.wireSoftKeyboard(document.getElementById('slot')!, () => keys!.takeCtrl())
+    if (tall) keys.showEnter()
   } else canvas.addEventListener('pointerdown', e => { saver?.stop(); keyboard.pointer(e) })
 } catch (err) {
   const fault = document.getElementById('fault')!

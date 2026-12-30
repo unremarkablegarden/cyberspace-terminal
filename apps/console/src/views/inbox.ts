@@ -15,6 +15,7 @@ const READ_ROUNDS = 10
 export class InboxView extends View {
   readonly title = 'INBOX'
   readonly module: Module = 'INBOX'
+  override get mark(): string[] { return ['INBOX'] }
 
   private rows: Notice[] = []
   private mail: Conversation[] = []

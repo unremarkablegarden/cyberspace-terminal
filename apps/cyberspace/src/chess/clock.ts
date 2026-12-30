@@ -1,4 +1,4 @@
-import type { Color } from './rules'
+import type { Color } from './rules.js'
 
 /** Sudden death, no increment. 0 is an untimed game. The world Worker's chess room accepts only these values. */
 export const TIME_CONTROLS: { label: string; ms: number }[] = [

@@ -2,22 +2,32 @@
 //
 // From the top: the masthead, the view's fixed head, its scrolling body with an
 // optional rail to the right, its fixed foot, and the key row. Below WIDE_COLS
-// the key row is Board or Back and the view's two actions; from there up it is
+// the key row is Index or Back and the view's two actions, and on the index its
+// actions alone; from there up it is
 // the module row, and the actions sit above it.
 //
 // No DOM here. The host owns the tube, the pointer, the timer and the text
 // input, and is reached through ConsoleDeps.
 
 import type { CellGrid, Term } from '@cyberspace/crt/term'
-import type { ApiClient, InboxService, Notice } from '@cyberspace/apps'
+import type { ApiClient, HomeKey, InboxService, Notice } from '@cyberspace/apps'
+import type { Setting } from '@cyberspace/crt/settings'
+import type { ChessInvite } from '@cyberspace/apps/chess'
 import type { ChatSound, GlobePin, Outlines } from '@cyberspace/apps/data'
 import type { KeyInput, Rect, Span } from '@cyberspace/tui'
 import { BOLD, DIM, NORMAL, Page, type Drag, type Face, type Hit } from './page.js'
 import { Atlas } from './map.js'
-import type { Module, View } from './view.js'
+import { ChessTable, type ChessDeps, type ParkedGame } from './chess.js'
+import { Ties } from './ties.js'
+import type { Module, Place, TextSpec, View } from './view.js'
 import { BoardView } from './views/board.js'
+import { ChessView } from './views/chess.js'
+import { ConfigView } from './views/config.js'
+import { DirectoryView } from './views/directory.js'
+import { FilesView, type ConsoleFiles } from './views/files.js'
 import { FeedView, ThreadView } from './views/feed.js'
 import { GlobeView, MemberView } from './views/member.js'
+import { LoginView } from './views/login.js'
 import { InboxView } from './views/inbox.js'
 import { MailView, MailThreadView, RoomView } from './views/chat.js'
 import { WriteView } from './views/write.js'
@@ -34,13 +44,22 @@ const SPIN_MS = 80
 /** The member map is refetched after this long. */
 const PINS_MS = 10 * 60_000
 
-const MODULES: Module[] = ['BOARD', 'INBOX', 'FEED', 'cIRC', 'C-MAIL', 'GLOBE', 'WRITE', 'TTY']
+const MODULES: Module[] = ['INDEX', 'INBOX', 'FEED', 'cIRC', 'C-MAIL', 'GLOBE', 'WRITE', 'CONFIG']
 /** Modules that show a member's own data. */
 const NEEDS_LOGIN = new Set<Module>(['INBOX', 'FEED', 'cIRC', 'C-MAIL', 'WRITE'])
 
 /** Pictures, for a host that can decode them: rows of cell bitmaps, undefined where unlit. */
 export interface ConsolePictures {
   load(src: string, cols: number, rows: number): Promise<(ArrayLike<number> | undefined)[][]>
+}
+
+/** The console as stored for a reload. JSON. */
+export interface Parked {
+  /** The member it belongs to, '' for a guest. It is opened for nobody else. */
+  uid: string
+  /** From the index up. */
+  places: Place[]
+  game: ParkedGame | null
 }
 
 export interface ConsoleDeps {
@@ -50,16 +69,24 @@ export interface ConsoleDeps {
   outlines(): Promise<Outlines>
   pictures?: ConsolePictures
   snd: ChatSound
-  /** Run a command line in the terminal and come back when it ends. An empty line opens the shell and stays there. */
+  /** Absent on a host without home sync; the login then leaves the home alone. */
+  homeKey?: HomeKey
+  /** A login here is complete, the home's key included. */
+  signedIn?(): void
+  /** End the session as logout(1) does: jobs killed, a last home sync, the home's key cleared. */
+  signOut(): Promise<void>
+  /** Run a command line in the terminal and come back when it ends. */
   terminal(line: string): void
-  /** Open the settings box. */
-  settings(): void
-  /** Next phosphor. */
-  phosphor(): void
+  /** The settings of the F1 box, read again on every draw. */
+  settings(): Setting[]
+  chess: ChessDeps
+  files: ConsoleFiles
   /** Unsent writing, kept between visits. */
   draft: { get(): string | null; set(v: string | null): void }
-  /** Opens or closes the on-screen input after a view change. */
-  onField?(): void
+  /** What park() gave before the reload, or null for a fresh start. */
+  parked: Parked | null
+  /** Opens or closes the on-screen input after a view change. `caret`: the view has moved the caret itself. */
+  onField?(caret?: boolean): void
 }
 
 interface Region {
@@ -75,17 +102,23 @@ export interface FieldRect extends Rect {
   /** Cells between the edge and the text. */
   padX: number
   padY: number
-  label: string
+  spec: TextSpec
+  /** Rows of the text scrolled off above. */
+  above: number
 }
 
 export class Console {
   readonly api: ApiClient
   readonly snd: ChatSound
   readonly rtdb: string
+  readonly table: ChessTable
+  ties: Ties
   atlas: Atlas | null = null
   pins: GlobePin[] = []
 
   private stack: View[] = []
+  /** Held until a saved session has resumed and names the member. */
+  private parked: Parked | null
   private regions: Region[] = []
   private dirty = true
   private shown = false
@@ -101,12 +134,19 @@ export class Console {
     this.api = deps.api
     this.snd = deps.snd
     this.rtdb = deps.rtdbUrl.replace(/\/$/, '')
-    this.stack = [new BoardView(this)]
+    this.ties = new Ties(this.api, () => this.redraw())
+    this.table = new ChessTable(deps.chess, deps.snd, () => this.redraw(), name => {
+      if (!this.shown || !(this.top instanceof ChessView)) this.announce(`${name} moved`, 'chess')
+    })
+    this.parked = deps.parked
+    this.stack = this.begin()
     void deps.outlines().then(o => { this.atlas = new Atlas(o); this.redraw() }, () => {})
   }
 
   get top(): View { return this.stack[this.stack.length - 1]! }
   get wide(): boolean { return this.term.cols >= WIDE_COLS }
+  /** A cell in pixels of the grid. */
+  get metrics(): { cw: number; ch: number } { return { cw: this.term.advance, ch: this.term.font.cellH } }
   get me(): string { return this.api.username ?? '' }
 
   // --- the host's side ----------------------------------------------------------
@@ -134,12 +174,71 @@ export class Console {
 
   /** The session changed. Views hold the last member's data, so the stack starts over. */
   reset(): void {
-    if (this.shown) this.top.leave()
-    this.stack = [new BoardView(this)]
+    if (!this.api.authed) this.table.signedOut()
+    this.ties = new Ties(this.api, () => this.redraw())
+    const held = this.top.holds ? this.top : null
+    if (this.shown && !held) this.top.leave()
+    this.stack = held ? [new BoardView(this), held] : this.begin()
+    this.ended = true
     this.pinsAt = 0
     this.focusId = null
-    if (this.shown) this.top.enter()
+    if (this.shown && !held) this.top.enter()
     this.redraw()
+  }
+
+  /** The stack to start from: the one from before a reload when it was this member's, else the index. */
+  private begin(): View[] {
+    const board = new BoardView(this)
+    const { parked } = this
+    // The id is known only after the session has resumed, which calls reset().
+    if (!parked || (this.api.hasSavedSession && !this.api.userId)) return [board]
+    this.parked = null
+    if (parked.uid !== (this.api.userId ?? '')) return [board]
+    if (parked.game) this.table.unpark(parked.game)
+    const stack: View[] = [board]
+    const [index, ...rest] = parked.places
+    if (index) board.settle(index)
+    rest.forEach((at, i) => {
+      const next = rest[i + 1]
+      const view = this.make(at.mark, next?.mark[0] === 'edit' ? next : undefined)
+      if (!view) return
+      view.settle(at)
+      stack.push(view)
+    })
+    return stack
+  }
+
+  /** The console for a reload. Null while the last one still waits for its member. */
+  park(): Parked | null {
+    if (this.parked) return null
+    const places: Place[] = []
+    for (const v of this.stack) {
+      const { place } = v
+      if (!place) break
+      places.push(place)
+    }
+    return { uid: this.api.userId ?? '', places, game: this.table.park() }
+  }
+
+  /** The view a mark stands for. Null for an editor, which its file list opens, and for a mark of another version. */
+  private make([name, a, b, d]: string[], over?: Place): View | null {
+    switch (name) {
+      case 'INBOX': return new InboxView(this)
+      case 'FEED': return new FeedView(this)
+      case 'cIRC': return new RoomView(this, a)
+      case 'C-MAIL': return new MailView(this)
+      case 'GLOBE': return new GlobeView(this, a)
+      case 'CONFIG': return new ConfigView(this)
+      case 'WRITE': return new WriteView(this, { kind: 'post' })
+      case 'chess': return new ChessView(this, this.table)
+      case 'files': return new FilesView(this, a, over)
+      case 'members': return new DirectoryView(this, a, b)
+      case 'member': return a ? new MemberView(this, a) : null
+      case 'mail': return a ? new MailThreadView(this, a) : null
+      case 'thread': return a ? new ThreadView(this, { id: a }) : null
+      case 'reply': return a && b ? new WriteView(this, { kind: 'reply', postId: a, to: b, parentId: d || undefined }) : null
+      default: return null
+    }
   }
 
   redraw(): void { this.dirty = true }
@@ -173,19 +272,62 @@ export class Console {
 
   // --- moving about -------------------------------------------------------------
 
-  /** Open a module from the board, dropping whatever was open. */
+  /** Open a module from the index, dropping whatever was open. */
   go(m: Module): void {
-    if (NEEDS_LOGIN.has(m) && !this.api.authed) { this.deps.terminal('login'); return }
-    if (m === 'TTY') { this.deps.terminal(''); return }
-    if (m === 'BOARD') { this.replace([this.stack[0]!]); return }
+    if (NEEDS_LOGIN.has(m) && !this.api.authed) { this.login(() => this.go(m)); return }
+    if (m === 'INDEX') { this.replace([this.stack[0]!]); return }
     if (this.top.module === m && this.stack.length === 2) { this.top.scroll = 0; this.redraw(); return }
-    const view = m === 'INBOX' ? new InboxView(this)
-      : m === 'FEED' ? new FeedView(this)
-      : m === 'cIRC' ? new RoomView(this)
-      : m === 'C-MAIL' ? new MailView(this)
-      : m === 'GLOBE' ? new GlobeView(this)
-      : new WriteView(this, { kind: 'post' })
-    this.replace([this.stack[0]!, view])
+    this.replace([this.stack[0]!, this.make([m])!])
+  }
+
+  /** Log in, then run `then`, or stay on the index without one. */
+  login(then?: () => void): void {
+    // A saved session is being resumed; it answers on its own.
+    if (this.api.authed || this.api.hasSavedSession) { this.snd.beep(220, 0.04); return }
+    if (this.top instanceof LoginView) return
+    this.push(new LoginView(this, then))
+  }
+
+  /** The chess table, as it was left. `online` goes to the players. */
+  chess(online = false): void {
+    if (online) {
+      this.table.toLobby()
+      this.table.deps.online.online?.()
+    }
+    if (!(this.top instanceof ChessView)) this.replace([this.stack[0]!, new ChessView(this, this.table)])
+  }
+
+  /** A challenge arrived. It waits on the table until answered. */
+  invited(invite: ChessInvite): void {
+    this.table.invited(invite)
+    if (!(this.top instanceof ChessView)) this.announce(`${invite.fromName || invite.fromUserId} wants to play Chess`, 'chess')
+  }
+
+  files(): void { this.push(new FilesView(this)) }
+
+  /** Unsent writing under a key, or null. */
+  draft(key: string): string | null { return this.drafts()[key] ?? null }
+
+  keep(key: string, text: string | null): void {
+    const all = this.drafts()
+    if (text === null) delete all[key]
+    else all[key] = text
+    this.deps.draft.set(Object.keys(all).length ? JSON.stringify(all) : null)
+  }
+
+  private drafts(): Record<string, string> {
+    try { return JSON.parse(this.deps.draft.get() ?? '{}') as Record<string, string> } catch { return {} }
+  }
+
+  /** The member directory, after a login if there is none yet. */
+  members(): void {
+    if (this.api.authed) this.push(new DirectoryView(this))
+    else this.login(() => this.members())
+  }
+
+  /** The member's own card, which has the logout. */
+  profile(): void {
+    if (this.api.authed) this.push(new MemberView(this, this.me))
   }
 
   push(view: View): void { this.replace([...this.stack, view]) }
@@ -197,6 +339,8 @@ export class Console {
 
   private replace(stack: View[]): void {
     if (this.shown) this.top.leave()
+    // Moved on before the session resumed: the old screens are not brought up over this one.
+    this.parked = null
     this.stack = stack
     this.ended = true
     this.focusId = null
@@ -212,7 +356,10 @@ export class Console {
   open(line: string): void {
     const [cmd, a, b, d] = line.trim().split(/\s+/)
     const who = a?.replace(/^@/, '')
-    if (cmd === 'inbox') this.go('INBOX')
+    if (cmd === 'login') this.login()
+    else if (cmd === 'directory') this.members()
+    else if (cmd === 'chess') this.chess()
+    else if (cmd === 'inbox') this.go('INBOX')
     else if (cmd === 'feed' && a === '-p' && b) this.push(new ThreadView(this, { id: b, reply: d }))
     else if (cmd === 'feed' && who) this.push(new MemberView(this, who))
     else if (cmd === 'circ') this.push(new RoomView(this, a))
@@ -268,6 +415,7 @@ export class Console {
     const total = Math.max(viewH, v.height(w - sideW, viewH))
     const max = total - viewH
     v.scroll = v.stick && this.ended ? max : Math.max(0, Math.min(max, v.scroll))
+    if (v.seek !== null) v.scroll = Math.min(max, v.seek)
     this.ended = v.scroll >= max
     const body = this.region(x, 1 + headH, w - sideW, viewH, total, v.scroll)
     this.body = body
@@ -285,23 +433,26 @@ export class Console {
     const nav = this.region(0, rows - KEY_ROWS, cols, KEY_ROWS, KEY_ROWS, 0).page
     if (this.wide) {
       nav.keys(0, KEY_ROWS, MODULES.map(m => ({
-        id: `nav${m}`, text: m, act: () => this.go(m), filled: m === v.module, off: NEEDS_LOGIN.has(m) && !this.api.authed,
+        id: `nav${m}`, text: m, act: () => this.go(m), filled: m === v.module,
       })))
     } else {
       const deep = this.stack.length > 2
-      const slots = [0, 1].map(i => actions[i] ?? { text: '', act: () => {}, off: true })
+      const home = this.stack.length === 1
+      // The keys share the row. Places stay blank only while a view loads, so its keys do not move.
+      const slots = (actions.length || v.loading ? (actions.length === 1 ? [0] : [0, 1]) : []).map(i => actions[i] ?? { text: '', act: () => {}, off: true })
       nav.keys(0, KEY_ROWS, [
-        { id: 'back', text: deep ? 'BACK' : 'BOARD', act: () => (deep ? this.back() : this.go('BOARD')) },
+        ...(home ? [] : [{ id: 'back', text: deep ? 'BACK' : 'INDEX', act: () => (deep ? this.back() : this.go('INDEX')) }]),
         ...slots.map((a, i) => ({ id: `act${i}`, text: a.text, act: () => a.act(), filled: i === 0 && !a.off && !a.plain, off: a.off })),
       ])
     }
 
     const mark = this.pressed?.hit.id ?? this.focusId
     if (mark) {
-      for (const r of this.regions) for (const h of r.page.hits) if (h.id === mark) r.page.focus(h)
+      for (const r of this.regions) for (const h of r.page.hits) if (h.id === mark && !h.steer) r.page.focus(h)
     }
     for (const r of this.regions) copy(r, term)
     if (total - v.scroll - viewH < viewH) v.nearEnd()
+    if (v.seek !== null && (max >= v.seek || !v.loading)) v.seek = null
   }
 
   private body: Region | null = null
@@ -324,11 +475,19 @@ export class Console {
     }
     const utc = new Date().toISOString().slice(11, 16)
     const note = v.loading ? `${SPIN[this.spin]} LOADING` : v.status
+    // The narrow index has a key for the profile.
+    const me = this.wide && this.api.authed ? `@${this.me}` : ''
     const right: Span[] = [
+      ...(me ? [{ text: me, attr: BOLD }, { text: '  ' }] : []),
       ...(note ? [{ text: note + '  ' }] : [{ text: `${utc}Z  ` }]),
       ...(this.api.authed ? [{ text: ` COND ${this.condition} `, inverse: true, attr: DIM }] : [{ text: 'GUEST', attr: BOLD }]),
     ]
     p.masthead(v.title, right)
+    if (me) {
+      // As label() places it: two cells of rule and a blank on the right.
+      const w = right.reduce((n, s) => n + [...s.text].length, 0)
+      p.hit('me', { x: p.cols - 3 - w, y: 0, w: me.length, h: 1 }, () => this.profile())
+    }
   }
 
   // --- the pointer --------------------------------------------------------------
@@ -351,10 +510,13 @@ export class Console {
   /** The pointer went down at a pixel of the grid. Returns the drag that starts there, if the region has one. */
   press(x: number, y: number): Drag | null {
     const f = this.find(x, y)
+    this.top.seek = null
     this.focusId = null
-    this.pressed = f && !f.hit.drag ? f : null
+    let drag = f?.hit.drag ?? null
+    if (f && drag?.start && !drag.start(f.px, f.py)) drag = null
+    this.pressed = f && !drag ? f : null
     this.redraw()
-    return f?.hit.drag ?? null
+    return drag
   }
 
   /** The press turned into a scroll, or ended outside. */
@@ -379,6 +541,7 @@ export class Console {
   scrollBy(rows: number): boolean {
     const v = this.top, b = this.body
     if (!b || !rows) return false
+    v.seek = null
     const to = Math.max(0, Math.min(b.page.rows - b.h, v.scroll + rows))
     if (to === v.scroll) return false
     v.scroll = to
@@ -401,7 +564,8 @@ export class Console {
 
   key(k: KeyInput): void {
     const v = this.top
-    if (k.key === 'F1') { this.deps.settings(); return }
+    v.seek = null
+    if (k.key === 'F1') { this.go(v.module === 'CONFIG' ? 'INDEX' : 'CONFIG'); return }
     if (k.key === 'Escape') { this.back(); return }
     if (k.key === 'Backspace' && !v.text) { this.back(); return }
     const page = Math.max(1, (this.body?.h ?? 2) - 1)
@@ -413,13 +577,22 @@ export class Console {
       const f = this.targets().find(t => t.hit.id === this.focusId)
       if (f) {
         this.snd.tick()
-        f.hit.act(f.hit.w * this.term.advance / 2, f.hit.h * this.term.font.cellH / 2)
+        if (f.hit.enter) f.hit.enter()
+        else if (f.hit.step) f.hit.step(1)
+        else f.hit.act(f.hit.w * this.term.advance / 2, f.hit.h * this.term.font.cellH / 2)
         this.redraw()
       } else if (v.text) v.submit()
       return
     }
+    const hop = k.key === 'ArrowDown' || (k.key === 'Tab' && !k.shiftKey) ? 1 : k.key === 'ArrowUp' || k.key === 'Tab' ? -1 : 0
+    if (hop && this.focusId === null && v.hop(hop)) return
     if (k.key === 'Tab') { this.step(k.shiftKey ? -1 : 1); return }
     const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[k.key]
+    if (dir) {
+      const f = this.targets().find(t => t.hit.id === this.focusId)
+      if (f?.hit.steer?.(dir[0]!, dir[1]!)) { this.snd.tick(); this.redraw(); return }
+      if (dir[0] && f?.hit.step) { this.snd.tick(); f.hit.step(dir[0] > 0 ? 1 : -1); this.redraw(); return }
+    }
     if (dir) { this.steer(dir[0]!, dir[1]!); return }
     const n = '12345678'.indexOf(k.key)
     if (n >= 0 && k.key.length === 1 && !v.text) this.go(MODULES[n]!)
@@ -440,7 +613,9 @@ export class Console {
   }
 
   private step(by: 1 | -1): void {
-    const all = this.targets()
+    // The name in the masthead comes last, so Tab starts in the view.
+    const every = this.targets()
+    const all = [...every.filter(t => t.hit.id !== 'me'), ...every.filter(t => t.hit.id === 'me')]
     if (!all.length) return
     const at = all.findIndex(t => t.hit.id === this.focusId)
     this.focus(all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by + all.length) % all.length]!)
@@ -485,19 +660,24 @@ export class Console {
 
   // --- the text field -----------------------------------------------------------
 
-  /** Where the text input goes, in cells of the grid, or null when the view takes none. */
-  get field(): FieldRect | null {
-    const spec = this.top.text
-    if (!spec) return null
-    for (const r of this.regions) {
-      const f = r.page.field
-      if (f) return { x: r.x + f.x, y: Math.max(r.y, r.y + f.y - r.scroll), w: f.w, h: Math.min(f.h, r.h), padX: f.padX, padY: f.padY, label: spec.label }
-    }
-    return null
+  /** Where the text inputs go, in cells of the grid. */
+  get fields(): FieldRect[] {
+    return this.regions.flatMap(r => r.page.fields.map(f => ({
+      ...f, x: r.x + f.x, y: Math.max(r.y, r.y + f.y - r.scroll), h: Math.min(f.h, r.h),
+      above: Math.max(0, r.scroll - f.y),
+    })))
   }
 
-  input(value: string, caret: number): void {
-    const t = this.top.text
+  /** The host's input for this text took the focus. */
+  edit(spec: TextSpec): void {
+    if (this.top.text === spec) return
+    this.top.text = spec
+    this.unfocus()
+    this.redraw()
+  }
+
+  /** The host's input changed. Autofill changes one that is not being edited. */
+  input(value: string, caret: number, t: TextSpec | null = this.top.text): void {
     if (!t) return
     const changed = value !== t.value
     t.value = value

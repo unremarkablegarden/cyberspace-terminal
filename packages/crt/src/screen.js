@@ -2,7 +2,7 @@
 // The only file here that touches the DOM.
 
 import { parseBDF } from './bdf.js'
-import { Term, FACE_ASPECT } from './term.js'
+import { Term } from './term.js'
 import { CRT } from './crt.js'
 import { FONT, GRID, RENDER, PHOSPHOR } from '../config.js'
 
@@ -23,6 +23,8 @@ export class Screen {
     this.rows = term.rows
     /** The grid shown instead of `term`, with its own face. Null shows `term`. See show(). */
     this.view = null
+    /** Uniform values laid over the preset while `term` is shown. */
+    this.overrides = null
 
     this.raf = 0
     this.t0 = 0
@@ -47,8 +49,6 @@ export class Screen {
    */
   show(view) {
     this.view = view
-    this.crt.aspect = view ? view.aspect : FACE_ASPECT
-    this.crt.overrides = view?.params ?? null
     ;(view?.term ?? this.term).dirty = true
   }
 
@@ -92,6 +92,9 @@ export class Screen {
 
     // The CRT renders every frame, since noise, the roll bar and persistence are
     // all per-frame. The rasteriser runs only when a cell changed.
+    // Read every frame: the face of `term` can change under it.
+    crt.aspect = this.view ? this.view.aspect : term.face
+    crt.overrides = this.view ? this.view.params ?? null : this.overrides
     // The grid shown can change, or change its font, between frames.
     if (crt.srcW !== term.w || crt.srcH !== term.h) {
       crt.setSource(term.w, term.h)

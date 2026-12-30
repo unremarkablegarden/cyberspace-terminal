@@ -77,6 +77,9 @@ export class Doom implements Overlay {
     const cursor = RENDER.cursor
     grid.lock()
     RENDER.cursor = false
+    // DOOM's picture is 4:3 and fills the framebuffer.
+    const face = term.face
+    term.face = 4 / 3
     term.raw = true
     this.game = game
     game.start(term)
@@ -93,6 +96,7 @@ export class Doom implements Overlay {
     game.stop()
     this.game = null
     term.raw = false
+    term.face = face
     term.dirty = true
     RENDER.cursor = cursor
     grid.unlock()

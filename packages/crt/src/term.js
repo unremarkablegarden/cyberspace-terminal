@@ -33,7 +33,7 @@ const MUTED_LEVEL = 180
 const BG_LEVEL = 34
 
 /**
- * Width over height of the face the composite draws the framebuffer on
+ * Default width over height of the face the composite draws the framebuffer on
  * (the composite shader in shaders.js). The whole framebuffer is mapped onto it whatever
  * its own aspect, so a source pixel is not square on the glass.
  */
@@ -48,6 +48,8 @@ export class Term extends CellGrid {
    */
   constructor(font, cols = 80, rows = 25, padX = 6, padY = 5) {
     super(font, cols, rows)
+    /** Width over height of the face this grid is shown on. */
+    this.face = FACE_ASPECT
     this.padX = padX
     this.padY = padY
 
@@ -115,7 +117,27 @@ export class Term extends CellGrid {
    * divides its x by this, or the shape comes out squashed.
    */
   get stretch() {
-    return (this.w / this.h) / FACE_ASPECT
+    return (this.w / this.h) / this.face
+  }
+
+  /**
+   * Change the grid in place, blank, and the shape of its face. For holders of
+   * this Term, before anything is drawn on it. CRT.setSource must follow.
+   */
+  resize(cols, rows, face) {
+    const n = cols * rows
+    this.cols = cols
+    this.rows = rows
+    this.face = face
+    this.chars = new Uint16Array(n).fill(32)
+    this.attrs = new Uint8Array(n)
+    this.inverse = new Uint8Array(n)
+    this.gfx = new Array(n).fill(undefined)
+    this.clear()
+    const { bold, italic } = this
+    this.setFont(this.font)
+    this.bold = bold
+    this.italic = italic
   }
 
   raster() {

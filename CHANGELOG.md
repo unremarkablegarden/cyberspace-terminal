@@ -383,17 +383,29 @@
 ## v1.0
 
 - Standby: Console or Terminal, by tap or `C` and `T`, the last one used selected
+- Standby and boot sequence full-screen on phones, a tap skips the boot
+- No boot sequence before the Console
 - Console
     - Full-screen CRT in the shape of the screen, for touch, mouse and keyboard
-    - Board: member map, inbox, cIRC, C-Mail, feed, program tiles
+    - Index: member map, inbox, cIRC, C-Mail, feed, program tiles
     - Inbox: notifications and unread C-Mail, Read all
     - Feed: records, position tape, new entries, threads, replies
     - cIRC: rooms on a tuner, trace of the last hour
     - C-Mail: mailbox and threads
     - Globe: drag to turn, tap a pin for the member's card, C-Mail
     - Write: entries and replies, arm key before an entry is sent, drafts kept
-    - Wide layout from tablet size up: board with the map across, one row of modules on `1` to `8`
+    - Wide layout from tablet size up: index with the map across, one row of modules on `1` to `8`
     - Arrows and `Tab` move, `Enter` opens, `ESC` goes back, `F1` Config
-    - Programs open in the terminal and return to the console when they end
+    - Programs open in the terminal at the console's size and return to the console when they end
+    - Key bar: `↵` under a console boot
+    - Login: e-mail, password, two-factor code, password manager autofill, then on to what was tapped
+    - Profile: own card and entries, Logout
+    - Chess: tap or drag, clocks, machine levels, players online, chat, watching
+    - Members: grid of profile pictures, Find, five orders
+    - Member's card: Follow, Poke, Mute, Block
+    - Files and an editor: Undo, Redo, Tab, arrows, Find, unsaved text kept
+    - Same screen after a refresh, with scroll position, unsent line and a chess game against the machine
+    - Config: keys, switches, faders and tuning bars for phosphor, screen, audio, notifications, sync
 - `console` in the terminal, the switcher and `launch`
+- Screensaver off by default
 - `publish`: new programs, new versions and restores for supporters only

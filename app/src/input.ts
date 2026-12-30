@@ -91,14 +91,15 @@ export class Keyboard {
    * Turn the soft-keyboard field on or off. Off in standby, where a tap chooses
    * from the menu, and under the console, which has an input of its own: the
    * field covers the canvas and takes the focus back whenever it loses it.
+   * With `raise` false a touch keyboard stays down until the screen is tapped.
    */
-  softInput(on: boolean): void {
+  softInput(on: boolean, raise = true): void {
     this.soft = on
     const f = this.softField
     if (!f) return
     f.style.display = on ? '' : 'none'
-    if (on) f.focus({ preventScroll: true })
-    else f.blur()
+    if (!on) f.blur()
+    else if (raise) f.focus({ preventScroll: true })
   }
 
   /**

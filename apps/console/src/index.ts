@@ -1,4 +1,6 @@
 export { Console, WIDE_COLS } from './console.js'
-export type { ConsoleDeps, ConsolePictures, FieldRect } from './console.js'
+export type { ConsoleDeps, ConsolePictures, FieldRect, Parked } from './console.js'
 export type { Drag, Face } from './page.js'
+export type { ChessDeps, PieceArt } from './chess.js'
+export type { ConsoleFiles, FileEntry } from './views/files.js'
 export type { TextSpec } from './view.js'

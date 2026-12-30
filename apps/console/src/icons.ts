@@ -1,4 +1,4 @@
-// The board's tiles, as line drawings on a 48 x 48 pixel square.
+// The index's tiles, as line drawings on a 48 x 48 pixel square.
 
 import type { PixelCanvas } from '@cyberspace/tui'
 import { circle, path } from './page.js'
@@ -14,6 +14,19 @@ const ICONS: Record<string, Draw> = {
       ring(x + 9, y + 6, 3)
       line([x + 3, y + 18, x + 5, y + 12, x + 13, y + 12, x + 15, y + 18])
     }
+  },
+  cIRC: line => {
+    line([4, 6, 44, 6, 44, 34, 22, 34, 12, 44, 12, 34, 4, 34, 4, 6])
+    line([21, 12, 17, 28])
+    line([31, 12, 27, 28])
+    line([15, 17, 35, 17])
+    line([13, 23, 33, 23])
+  },
+  'C-MAIL': line => {
+    line([3, 9, 45, 9, 45, 39, 3, 39, 3, 9])
+    line([3, 9, 24, 27, 45, 9])
+    line([3, 39, 18, 22])
+    line([45, 39, 30, 22])
   },
   CHESS: line => {
     line([12, 44, 36, 44, 36, 40, 12, 40, 12, 44])
@@ -35,11 +48,6 @@ const ICONS: Record<string, Draw> = {
     for (const y of [20, 26, 32]) line([12, y, 34, y])
     line([12, 38, 24, 38])
   },
-  BROWSE: line => {
-    line([4, 4, 32, 4, 32, 32, 4, 32, 4, 4])
-    line([32, 12, 44, 12, 44, 44, 14, 44, 14, 32])
-    line([4, 10, 32, 10])
-  },
   CONFIG: (line, ring) => {
     [10, 24, 38].forEach((x, i) => {
       const y = [16, 32, 22][i]!
@@ -47,20 +55,6 @@ const ICONS: Record<string, Draw> = {
       line([x, y + 5, x, 44])
       ring(x, y, 5)
     })
-  },
-  TTY: line => {
-    line([2, 6, 46, 6, 46, 42, 2, 42, 2, 6])
-    line([9, 15, 17, 23, 9, 31])
-    line([21, 32, 32, 32])
-    line([21, 33, 32, 33])
-  },
-  TUBE: (line, ring) => {
-    ring(24, 24, 14)
-    line([24, 24, 33, 13])
-    for (let i = 0; i < 9; i++) {
-      const a = Math.PI * (0.75 + i * 0.1875)
-      line([24 + 18 * Math.cos(a), 24 + 18 * Math.sin(a), 24 + 22 * Math.cos(a), 24 + 22 * Math.sin(a)])
-    }
   },
 }
 

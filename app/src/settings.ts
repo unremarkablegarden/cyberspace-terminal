@@ -72,9 +72,10 @@ function resetUserParam(screen: CrtScreen, key?: string): void {
  * storage, not in the box: saving a preset extends the SCREEN list, and the
  * shell can change any of these while the box is closed.
  */
-function settings(screen: CrtScreen, snd: Sound, onFont?: () => void, onGrid?: () => void): Setting[] {
+export function settings(screen: CrtScreen, snd: Sound, onFont?: () => void, onGrid?: () => void): Setting[] {
   const channel = (name: 'background' | 'keys' | 'beeps'): Setting => ({
     label: name,
+    level: true,
     values: AUDIO_LEVELS.map(([label]) => label),
     current: () => levelLabel(snd.channel(name)),
     select: (value) => {

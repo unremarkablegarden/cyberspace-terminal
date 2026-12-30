@@ -3,7 +3,7 @@
 import {
   applyMove, checkmate, getAllMoves, getMoves, getPiece, isCheck, newChessState, sameSquare, squareName,
   type ChessState, type Kind, type Move, type Square,
-} from './rules'
+} from './rules.js'
 
 const LETTER: Record<Kind, string> = { pawn: '', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' }
 const PROMOTION: Record<string, Kind> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }
@@ -49,4 +49,16 @@ export function replay(uci: readonly string[]): { moves: Move[]; san: string[] }
     state = applyMove(state, move)
   }
   return out
+}
+
+/** Full moves, one per entry: `12. Nf3     Nc6`, or `12. Nf3 Nc6` without `columns`. */
+export function moveRows(history: readonly string[], columns = true): string[] {
+  const rows: string[] = []
+  for (let i = 0; i < history.length; i += 2) {
+    const number = `${i / 2 + 1}.`
+    const white = history[i]!
+    const black = history[i + 1] ?? ''
+    rows.push((columns ? `${number.padEnd(4)}${white.padEnd(8)}${black}` : `${number} ${white} ${black}`).trimEnd())
+  }
+  return rows
 }

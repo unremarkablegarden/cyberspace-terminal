@@ -35,3 +35,23 @@ export function trace(pulses: Pulse[], now = Date.now()): Layers {
     }
   }
 }
+
+/** The line on the login screen: flat with no `at`, else a carrier at that time in ms. */
+export function carrier(at: number | null): Layers {
+  return (main, faint) => {
+    const { w, h } = main
+    const mid = h / 2
+    for (let i = 1; i < 6; i++) faint.line(w * i / 6, 0, w * i / 6, h - 1)
+    faint.line(0, mid, w - 1, mid)
+    if (at === null) { main.line(0, mid, w - 1, mid); return }
+    const t = at / 1000
+    let from = mid
+    for (let x = 0; x < w; x += 2) {
+      // Two tones; their beat moves along the trace. Tapered to the line at both ends.
+      const swing = Math.sin(Math.PI * x / w) * (mid - 2) * 0.8
+      const y = mid + (Math.sin(x * 0.22 - t * 9) + Math.sin(x * 0.27 + t * 5)) / 2 * swing
+      if (x) main.line(x - 2, from, x, y)
+      from = y
+    }
+  }
+}

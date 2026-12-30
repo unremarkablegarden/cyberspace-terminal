@@ -72,6 +72,8 @@ export interface MachineDeps {
   onHome?: (flush: () => Promise<void>) => void
   /** Receives the notification service, for the notice bar and the switcher's counts. */
   onInbox?: (inbox: InboxService) => void
+  /** Receives what login(1) runs once a login is complete, for a login made outside the shell. */
+  onLogin?: (after: NonNullable<CsHooks['onAuth']>) => void
 }
 
 /** Register every program. A later registration replaces an earlier one of the same name. */
@@ -323,10 +325,11 @@ export async function bootMachine(deps: MachineDeps): Promise<Kernel> {
   const home = wireHome(deps.api, deps.homeKey)
   const mail = wireInbox(deps.api)
   deps.onInbox?.(mail.inbox)
-  const onAuth: CsHooks['onAuth'] = async user => {
+  const onAuth: NonNullable<CsHooks['onAuth']> = async user => {
     const notes = [await home.onAuth?.(user), await mail.onAuth?.(user)].filter(Boolean)
     return notes.join('\n') || undefined
   }
+  deps.onLogin?.(onAuth)
   registerPrograms(kernel, deps, { onAuth, onLeave: home.flush, homeKey: deps.homeKey, pickFile: deps.pickFile }, mail.inbox)
   deps.onHome?.(home.flush)
 

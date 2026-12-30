@@ -6,7 +6,10 @@ import { deflateSync } from 'node:zlib'
 import { parseBDF } from '../packages/crt/src/bdf.js'
 import { Term } from '../packages/crt/src/term.js'
 import { Console, type ConsoleDeps } from '../apps/console/src/index.ts'
+import type { Setting } from '../packages/crt/src/settings.ts'
 import { decodeOutlines } from '../apps/cyberspace/src/data.ts'
+import { getAllMoves, newChessState } from '../apps/cyberspace/src/chess/index.ts'
+import { ApiError, HomeKey } from '../apps/cyberspace/src/index.ts'
 
 const g = globalThis as Record<string, unknown>
 g.window = globalThis
@@ -86,6 +89,9 @@ const api = {
         { replyId: 'x2', authorUsername: 'lowtide', content: 'A Shugart. It hums.', createdAt: ago(1), parentReplyId: 'x1', parentReplyAuthor: 'kestrel' },
       ], cursor: null }
     }
+    if (path.startsWith('/v1/follows')) return { rows: [{ followedId: 'u1' }], cursor: null }
+    if (path.startsWith('/v1/users/me/')) return { rows: [], cursor: null }
+    if (path.startsWith('/v1/directory')) return { rows: NAMES.map((username, i) => ({ username, userId: `u${i}`, picture: `https://x/${i}.png`, joined: 0 })), cursor: null }
     if (path.includes('/posts')) return { rows: posts.slice(at, at + 20), cursor: at + 20 < posts.length ? String(at + 20) : null }
     if (path.startsWith('/v1/notifications')) {
       return { rows: [
@@ -124,14 +130,71 @@ const inbox = { count: 2, mail: 1, get total() { return this.count + this.mail }
 type Rig = ReturnType<typeof rig>
 const lines: string[] = []
 let draft: string | null = null
-function rig(cols: number, rows: number, size: keyof typeof faces) {
+const disk: Record<string, string> = { '/home/tester/notes.txt': 'line one\nline two', '/home/tester/bin/hello': '#!/bin/sh\necho hi' }
+const files = {
+  home: () => '/home/tester',
+  list: async (dir: string) => {
+    const names = new Set(Object.keys(disk).filter(p => p.startsWith(dir + '/')).map(p => p.slice(dir.length + 1).split('/')[0]!))
+    return [...names].map(name => ({ name, dir: !(`${dir}/${name}` in disk), size: disk[`${dir}/${name}`]?.length ?? 0, at: now }))
+  },
+  read: async (p: string) => disk[p]!,
+  write: async (p: string, t: string) => { disk[p] = t },
+}
+let signedIn = 0
+const lobby = { users: [{ userId: 'u1', username: 'lowtide', status: 'idle' }, { userId: 'u2', username: 'kestrel', status: 'playing', gameId: 'g' }], chat: [{ userId: 'u1', userName: 'lowtide', text: 'anyone for five minutes?', at: 0 }], status: '' }
+const room: { snap?: (s: any) => void; moves: any[]; said: string[]; left: number } = { moves: [], said: [], left: 0 }
+const snapshot = { gameId: 'g1', revision: 0, state: newChessState(), moves: [] as string[], whiteUserId: '', blackUserId: '', status: 'waiting', playerColor: 'white', whiteName: 'tester', blackName: 'lowtide' }
+const chess = {
+  // Black answers with the first legal move.
+  player: () => ({ chooseMove: async (st: any) => getAllMoves(st)[0], dispose() {} }),
+  online: {
+    signedIn: () => true, online() {}, setPlaying() {}, sendLobbyChat: (t: string) => room.said.push(t),
+    watchLobby: (f: any) => { f(lobby); return () => {} }, watchInvites: () => () => {}, watchInviteResults: () => () => {},
+    sendInvite: async () => ({ inviteId: 'i1', gameId: 'g1' }), answerInvite: async () => null,
+    openGame: async () => ({
+      snapshot, playerColor: 'white', submitMove: async (m: any) => { room.moves.push(m); return snapshot },
+      watch: (f: any) => { room.snap = f; f(snapshot); return () => {} }, watchRoomEvents: () => () => {},
+      requestRematch() {}, sendChat: (t: string) => room.said.push(t), answerRematch() {}, leave: () => { room.left++ }, close() {},
+    }),
+  },
+}
+const values: Record<string, string> = {}
+const setting = (label: string, list: string[], more: Partial<Setting> = {}): Setting => {
+  values[label] ??= list[0]!
+  return { label, values: list, current: () => values[label]!, select: v => (values[label] = v), ...more }
+}
+const knob = { h: 133 }
+const LEVELS = ['off', '25%', '50%', '100%']
+const settings: Setting[] = [
+  setting('FONT', ['Terminus 8x16', 'Spleen 8x16', 'Cozette', 'IBM VGA', 'IBM EGA', 'Unifont']),
+  setting('GRID', ['44x20', '80x25', '132x43']),
+  setting('SCREEN', ['sharp', 'soft', 'bright', 'user']),
+  setting('PHOSPHOR', ['matrix', 'vt320', 'brutalist', 'bubblegum', 'white', 'custom'], {
+    tune: v => (v !== 'custom' ? null : {
+      title: 'CUSTOM', groups: [{ title: 'tint', knobs: [{ key: 'h', min: 0, max: 360, step: 1, hint: '' }] }],
+      get: () => knob.h, set: (_k, v) => { knob.h = v }, reset: () => { knob.h = 133 },
+    }),
+  }),
+  setting('AUDIO', [], { children: [
+    ...['background', 'keys', 'beeps'].map(n => setting(n, LEVELS, { level: true })), setting('keyboard', ['model m', 'beam spring', 'topre']),
+  ] }),
+  setting('NOTIFICATIONS', ['on', 'off']),
+  setting('SCREENSAVER', [], { children: [setting('enabled', ['on', 'off']), setting('after', ['1', '2', '5', '10', '15', '30']), setting('saver', ['matrix', 'pipes'])] }),
+  setting('EXTRA KEYS', ['auto', 'always']),
+  setting('SYNC CONFIG', ['on', 'off']),
+]
+let signedOut = 0
+const homeKey = new HomeKey({ get: () => null, set() {} })
+function rig(cols: number, rows: number, size: keyof typeof faces, parked: unknown = null) {
   const term = new Term(faces[size].regular, cols, rows, 5, 5) as any
   term.bold = faces[size].bold
   term.showCursor = false
   const deps = {
+    homeKey, chess, files, signedIn: () => { signedIn++ }, signOut: async () => { signedOut++ },
     api, rtdbUrl: 'https://db.example/', inbox: () => inbox, outlines: async () => outlines,
     snd: { tick() {}, beep() {}, blip() {} },
-    terminal: (l: string) => lines.push(l), settings: () => lines.push('F1'), phosphor: () => lines.push('phosphor'),
+    terminal: (l: string) => lines.push(l), settings: () => settings,
+    parked,
     draft: { get: () => draft, set: (v: string | null) => { draft = v } },
   } as unknown as ConsoleDeps
   const con = new Console(deps, term, faces[size] as never)
@@ -184,10 +247,73 @@ await p.settle()
 ok('board: tiles are filled', /INBOX/.test(p.text()) && /@kestrel replied/.test(p.text()) && /#lobby/.test(p.text()) && /@lowtide/.test(p.text()), p.text())
 ok('board: condition from the unread count', /COND 3/.test(p.text()))
 png(p, 'board')
-await p.tap('tileCHESS')
-ok('board: a tile runs its program', lines.at(-1) === 'chess')
-await p.tap('tileTUBE')
-ok('board: TUBE steps the phosphor', lines.at(-1) === 'phosphor')
+await p.tap('tileEDIT')
+png(p, 'files')
+ok('files: the home', /notes\.txt/.test(p.text()) && /bin\//.test(p.text()), p.text())
+await p.tap('fnotes.txt')
+ok('edit: opens the file at its start', p.con.top.title === 'EDIT' && /line two/.test(p.text()) && p.con.top.text!.caret === 0)
+p.con.input('line one\nline 2', 15)
+await p.settle()
+png(p, 'edit')
+p.con.back()
+await p.settle()
+ok('edit: leaving keeps the text as a draft', /NOT SAVED/.test(p.text()) && disk['/home/tester/notes.txt']!.endsWith('two'))
+await p.tap('fnotes.txt')
+ok('edit: and it is there on return', p.con.top.text!.value.endsWith('line 2'))
+const body = () => (p.con.top as any).body as { value: string; caret: number }
+await p.tap('tab')
+ok('edit: TAB', body().value.startsWith('\tline one') && body().caret === 1)
+await p.tap('undo')
+ok('edit: UNDO', body().value.startsWith('line one'))
+await p.tap('redo')
+ok('edit: REDO', body().value.startsWith('\tline one'))
+await p.tap('undo')
+await p.tap('right')
+ok('edit: an arrow moves the caret', body().caret === 1, body().caret)
+await p.tap('find')
+p.con.input('LINE 2', 6)
+await p.key('Enter')
+ok('edit: FIND goes to the match', body().caret === 9 && body().value.endsWith('line 2'), body().caret)
+await p.settle()
+png(p, 'edit-find')
+await p.tap('find')
+await p.tap('act0')
+ok('edit: SAVE writes the file and drops the draft', disk['/home/tester/notes.txt']!.endsWith('line 2') && draft === null, draft)
+p.con.back()
+await p.settle()
+p.con.input('new.txt', 7)
+await p.key('Enter')
+ok('files: a name opens a new file', p.con.top.title === 'EDIT' && /new\.txt/.test(p.text()))
+p.con.go('INDEX')
+await p.settle()
+await p.tap('tileMEMBERS')
+png(p, 'directory')
+ok('directory: the members', /lowtide/.test(p.text()) && p.con.top.title === 'MEMBERS', p.text())
+p.con.input('kes', 3)
+await sleep(240)
+await p.settle()
+ok('directory: FIND asks the server', calls.at(-1)!.includes('q=kes'), calls.at(-1))
+await p.tap('act0')
+ok('directory: the order steps', calls.at(-1)!.includes('sort=old'), calls.at(-1))
+await p.tap('mu0')
+ok('directory: a tile opens the member', p.con.top.title === 'MEMBER')
+await p.settle()
+png(p, 'member-ties')
+ok('member: ties from the lists', (() => { const t = p.con.ties; return t.has('follow', 'lowtide', 'u1') === true && t.has('mute', 'lowtide', 'u1') === false })())
+await p.tap('tie0')
+ok('member: UNFOLLOW', calls.at(-1) === 'DELETE /v1/follows/u-me_u1', calls.at(-1))
+await p.tap('tie1')
+await p.tap('tie1')
+ok('member: one poke', calls.filter(c => c.includes('/poke')).length === 1 && /ALREADY POKED/.test(p.text()))
+await p.tap('tie2')
+ok('member: MUTE', calls.at(-1)!.startsWith('POST /v1/users/lowtide/mute'), calls.at(-1))
+await p.tap('tie3')
+ok('member: BLOCK asks first', !calls.some(c => c.includes('/block ')))
+await p.tap('tie3')
+ok('member: then blocks', calls.some(c => c.startsWith('POST /v1/users/lowtide/block')))
+p.con.go('INDEX')
+await p.settle()
+ok('board: no user programs', !/BROWSE/.test(p.text()))
 
 await p.tap('inbox')
 ok('inbox: lists notices and unread C-Mail', /mentioned you/.test(p.text()) && /sent you C-Mail/.test(p.text()))
@@ -319,6 +445,340 @@ png(d, 'wide-globe')
 d.con.go('WRITE')
 await d.settle()
 png(d, 'wide-write')
+
+// --- logged out ---------------------------------------------------------------------
+
+Object.assign(api, { authed: false, hasSavedSession: false })
+const guest = rig(36, 42, 'large')
+guest.con.show()
+await guest.settle()
+png(guest, 'board-guest')
+ok('guest: no DOOM on a phone', !/DOOM/.test(guest.text()))
+await guest.tap('tileCHESS')
+ok('guest: CHESS opens', guest.con.top.title === 'CHESS')
+guest.con.go('INDEX')
+await guest.settle()
+
+const fill = (r: Rig, values: string[]): void => {
+  r.con.fields.forEach((f, i) => { if (values[i] !== undefined) r.con.input(values[i]!, values[i]!.length, f.spec) })
+}
+const tries: unknown[][] = []
+Object.assign(api, {
+  username: null, supporter: false,
+  // As ApiClient.login: the session changes before the promise resolves.
+  login: async (email: string, pw: string, code?: string) => {
+    tries.push([email, pw, code])
+    if (pw !== 'pw') throw new ApiError('UNAUTHORIZED', '401', 401)
+    if (!code) throw new ApiError('TOTP_REQUIRED', '403', 403)
+    if (code !== '123456') throw new ApiError('TOTP_INVALID', '403', 403)
+    Object.assign(api, { authed: true, hasSavedSession: true, username: 'tester' })
+    guest.con.reset()
+    return 'tester'
+  },
+})
+const ran = lines.length
+await guest.tap('tileMEMBERS')
+ok('login: a locked tile opens it in the console', guest.con.top.title === 'LOGIN' && lines.length === ran)
+png(guest, 'login')
+fill(guest, ['a@b.c'])
+await guest.key('Enter')
+ok('login: Enter moves to the password', guest.con.top.text!.label === 'PASSWORD' && !tries.length)
+await guest.key('Tab', true)
+ok('login: Shift-Tab moves back', guest.con.top.text!.label === 'E-MAIL')
+fill(guest, ['a@b.c', 'secret'])
+await guest.settle()
+ok('login: the password is masked', !/secret/.test(guest.text()) && /\*{6}/.test(guest.text()))
+await guest.tap('act0')
+ok('login: a refusal clears the password and keeps the address', /Login incorrect/.test(guest.text()) && /a@b\.c/.test(guest.text()) && !/\*/.test(guest.text()))
+png(guest, 'login-refused')
+fill(guest, ['a@b.c', 'pw'])
+await guest.key('Enter')
+ok('login: the code is asked for', /2FA CODE/.test(guest.text()))
+fill(guest, ['000000'])
+await guest.key('Enter')
+ok('login: a wrong code', /Code incorrect/.test(guest.text()))
+fill(guest, ['123456'])
+await guest.key('Enter')
+await guest.settle()
+ok('login: then the tile that asked for it', guest.con.top.title === 'MEMBERS', [lines.at(-1), guest.con.top.title])
+ok('login: signed in once', signedIn === 1, signedIn)
+
+// cIRC and C-Mail are tiles without a session, and lead through the login.
+Object.assign(api, { authed: false, hasSavedSession: false })
+guest.con.reset()
+await guest.settle()
+for (const [tile, title] of [['cIRC', 'cIRC'], ['C-MAIL', 'C-MAIL']] as const) {
+  await guest.tap('tile' + tile)
+  ok(`guest: ${title} opens the login`, guest.con.top.title === 'LOGIN')
+  fill(guest, ['a@b.c', 'pw'])
+  await guest.key('Enter')
+  fill(guest, ['123456'])
+  await guest.key('Enter')
+  await guest.settle()
+  ok(`guest: then ${title}`, guest.con.top.module === title, guest.con.top.module)
+  Object.assign(api, { authed: false, hasSavedSession: false })
+  guest.con.reset()
+  await guest.settle()
+}
+
+// A supporter whose home key opens only with the previous password.
+Object.assign(api, { authed: false, hasSavedSession: false, supporter: true, login: async () => {
+  Object.assign(api, { authed: true, hasSavedSession: true })
+  guest.con.reset()
+}, home: { manifest: async () => ({ rev: 1, files: [], key: { salt: 'AAAA', iterations: 1, wrapped: 'AAAA' } }), commit: async () => { throw new Error('unexpected commit') } } })
+guest.con.reset()
+await guest.settle()
+guest.con.go('INBOX')
+await guest.settle()
+fill(guest, ['a@b.c', 'pw'])
+await guest.key('Enter')
+await sleep(300)
+await guest.settle()
+ok('login: the previous password is asked for', /PREVIOUS PASSWORD/.test(guest.text()), guest.text())
+png(guest, 'login-previous')
+await guest.tap('act1')
+ok('login: SKIP asks before the server copy goes', /Discard the server copy/.test(guest.text()))
+await guest.tap('act0')
+ok('login: KEEP goes on to the module', guest.con.top.title === 'INBOX', guest.con.top.title)
+
+const low = rig(36, 16, 'large')
+Object.assign(api, { authed: false, hasSavedSession: false })
+low.con.show()
+low.con.login()
+await low.settle()
+ok('short screen: both fields and the key fit', /E-MAIL/.test(low.text()) && /PASSWORD/.test(low.text()))
+png(low, 'short-login')
+const wide = rig(120, 42, 'small')
+wide.con.show()
+wide.con.login()
+await wide.settle()
+png(wide, 'wide-login')
+
+// --- logging out --------------------------------------------------------------------
+
+Object.assign(api, { authed: true, hasSavedSession: true, username: 'tester' })
+const own = rig(36, 42, 'large')
+own.con.show()
+await own.settle()
+png(own, 'board-keys')
+ok('index: WRITE and PROFILE', own.con.top.actions().map(a => a.text).join() === 'WRITE,PROFILE')
+await own.tap('act1')
+ok('profile: the own card has the logout', own.con.top.title === 'MEMBER' && own.con.top.actions()[0]!.text === 'LOGOUT')
+png(own, 'profile')
+await own.tap('act0')
+ok('logout: the first press asks', signedOut === 0 && own.con.top.actions()[0]!.text === 'CONFIRM')
+await own.tap('act0')
+ok('logout: the second logs out', signedOut === 1)
+wide.con.reset()
+await wide.settle()
+await wide.tap('me')
+ok('wide: the name in the masthead opens the profile', wide.con.top.title === 'MEMBER')
+png(wide, 'wide-profile')
+
+// --- the settings ------------------------------------------------------------------
+
+const cfg = rig(36, 60, 'large')
+cfg.con.show()
+await cfg.settle()
+await cfg.tap('tileCONFIG')
+ok('config: opens in the console', cfg.con.top.title === 'CONFIG', cfg.con.top.title)
+png(cfg, 'config')
+await cfg.tap('PHOSPHOR vt320')
+ok('config: a key sets its value', values.PHOSPHOR === 'vt320')
+await cfg.tap('NOTIFICATIONS')
+ok('config: a switch flips', values.NOTIFICATIONS === 'off')
+await cfg.tap('keyboard -')
+ok('config: a stepper wraps', values.keyboard === 'topre', values.keyboard)
+ok('config: only what the console uses', !/FONT|GRID|SCREENSAVER|EXTRA/.test(cfg.text()))
+const spot = (r: Rig, id: string) => {
+  for (const g of (r.con as any).regions) {
+    const h = g.page.hits.find((h: any) => h.id === id)
+    if (h) return { x: (g.x + h.x + h.w / 2) * r.term.advance, y: (g.y + h.y - g.scroll + h.h / 2) * r.term.font.cellH }
+  }
+  throw new Error(id)
+}
+const fader = cfg.con.press(spot(cfg, 'keys').x, spot(cfg, 'keys').y)!
+fader.move(0, -60, 0, 0)
+fader.move(0, -200, 0, 0)
+ok('config: a fader drags up to the top and stops', values.keys === '100%' && fader.axis === 'y', values.keys)
+fader.move(0, 500, 0, 0)
+ok('config: and down to off', values.keys === 'off', values.keys)
+await cfg.key('Tab')
+for (let i = 0; i < 40 && (cfg.con as any).focusId !== 'beeps'; i++) await cfg.key('Tab')
+await cfg.key('ArrowRight')
+ok('config: Right steps a focused fader', values.beeps === '25%', values.beeps)
+await cfg.tap('PHOSPHOR custom')
+await cfg.tap('PHOSPHOR tune')
+ok('config: a tuned value opens its numbers', cfg.con.top.title === 'CUSTOM')
+cfg.con.press(spot(cfg, 'h').x, spot(cfg, 'h').y)!.move(40, 0, 0, 0)
+ok('config: a bar drags', knob.h > 133 && Number.isInteger(knob.h), knob.h)
+await cfg.settle()
+png(cfg, 'config-tune')
+await cfg.tap('act0')
+ok('config: RESET', knob.h === 133)
+await cfg.key('F1')
+ok('config: F1 closes it', cfg.con.top.title === 'CYBERSPACE')
+wide.con.go('CONFIG')
+await wide.settle()
+png(wide, 'wide-config')
+
+// --- chess --------------------------------------------------------------------------
+
+Object.assign(api, { authed: true, hasSavedSession: true })
+const ch = rig(36, 35, 'large')
+ch.con.show()
+await ch.settle()
+await ch.tap('tileCHESS')
+png(ch, 'chess-menu')
+const tb = ch.con.table
+await ch.tap('PLAY AS1')
+await ch.tap('CLOCK3')
+await ch.tap('act0')
+ok('chess: PLAY starts a game as white with a clock', tb.screen === 'game' && tb.color === 'white' && tb.clock?.white === 300_000)
+/** The middle of a square, in pixels of the grid. White at the bottom. */
+const sq = (r: Rig, name: string): [number, number] => {
+  const g = (r.con as any).regions.find((g: any) => g.page.hits.some((h: any) => h.id === 'board'))
+  const h = g.page.hits.find((h: any) => h.id === 'board')
+  const w = h.w * r.term.advance, hh = h.h * r.term.font.cellH, size = (r.con.top as any).square(g.page, g.h)
+  return [(g.x + h.x) * r.term.advance + (w - size * 8) / 2 + (name.charCodeAt(0) - 97 + 0.5) * size,
+    (g.y + h.y - g.scroll) * r.term.font.cellH + (hh - size * 8) / 2 + (8 - Number(name[1]) + 0.5) * size]
+}
+const touch = async (r: Rig, name: string): Promise<void> => { r.con.press(...sq(r, name)); r.con.tap(...sq(r, name)); await r.settle() }
+await touch(ch, 'e2')
+ok('chess: a tap picks a piece up', tb.moves.length === 2, tb.moves.length)
+png(ch, 'chess-pick')
+await touch(ch, 'e2')
+ok('chess: a second tap puts it down', !tb.selected)
+await touch(ch, 'e2')
+await touch(ch, 'e4')
+ok('chess: and a tap on a square moves it', tb.history[0] === 'e4', tb.history)
+await sleep(420)
+await ch.settle()
+ok('chess: the machine answers', tb.history.length === 2 && tb.mine, tb.history)
+const drag = ch.con.press(...sq(ch, 'g1'))!
+drag.move(sq(ch, 'f3')[0] - sq(ch, 'g1')[0], sq(ch, 'f3')[1] - sq(ch, 'g1')[1], 0, 0)
+await ch.settle()
+png(ch, 'chess-drag')
+drag.end!()
+ok('chess: a piece can be dragged', tb.history[2] === 'Nf3', tb.history)
+ok('chess: a press on an empty square is no drag', ch.con.press(...sq(ch, 'e5')) === null)
+ch.con.unpress()
+ch.con.go('INDEX')
+await sleep(420)
+ok('chess: leaving stops the clock and the machine', tb.clock!.running === null && tb.history.length === 3)
+await ch.tap('tileCHESS')
+await sleep(420)
+await ch.settle()
+ok('chess: coming back goes on with the game', tb.history.length === 4 && tb.clock!.running === 'white', tb.history)
+await ch.tap('act0')
+await ch.tap('act0')
+ok('chess: QUIT takes two presses', tb.screen === 'menu')
+await ch.tap('human')
+png(ch, 'chess-lobby')
+ok('chess: the players online', /lowtide/.test(ch.text()) && /PLAYING/.test(ch.text()))
+await ch.tap('uu1')
+png(ch, 'chess-ask')
+await ch.tap('ask0')
+ok('chess: a challenge waits for its answer', /Waiting for lowtide/.test(ch.text()), ch.text())
+room.snap!({ ...snapshot, status: 'active' })
+await ch.settle()
+ok('chess: and opens the board', tb.mine && !tb.asks.length)
+await touch(ch, 'd2')
+await touch(ch, 'd4')
+ok('chess: a move goes to the room', room.moves.length === 1 && tb.waiting)
+ch.con.input('good luck', 9)
+await ch.key('Enter')
+ok('chess: the chat line', room.said.at(-1) === 'good luck')
+png(ch, 'chess-online')
+ch.con.go('INDEX')
+room.snap!({ ...snapshot, status: 'active', revision: 2, moves: ['d2d4', 'd7d5'] })
+await ch.settle()
+ok('chess: a move made while away is announced', /lowtide moved/.test(ch.text()))
+wide.con.chess()
+wide.con.table.want = 'white'
+wide.con.table.start()
+await wide.settle()
+png(wide, 'chess-wide')
+await wide.key('ArrowDown')
+await wide.key('ArrowUp')
+await wide.key('Enter')
+ok('chess: the board takes the arrows and Enter', !!(wide.con.top as any).cursor, (wide.con as any).focusId)
+
+// --- a reload ------------------------------------------------------------------------
+
+Object.assign(api, { authed: true, hasSavedSession: true, username: 'tester', userId: 'u-me' })
+/** A new console from what the old one stored, by way of JSON as in localStorage. */
+const reload = async (r: Rig, as: Record<string, unknown> = {}): Promise<Rig> => {
+  const parked = JSON.parse(JSON.stringify(r.con.park()))
+  r.con.hide()
+  // The page comes up before the session has resumed.
+  Object.assign(api, { authed: false, userId: null, username: null })
+  const n = rig(r.term.cols, r.term.rows, 'large', parked)
+  n.con.show()
+  await n.settle()
+  ok('reload: the index until the session resumes', n.con.top.title === 'CYBERSPACE' && n.con.park() === null)
+  Object.assign(api, { authed: true, userId: 'u-me', username: 'tester', ...as })
+  n.con.reset()
+  for (let i = 0; i < 6; i++) await n.settle()
+  return n
+}
+const titles = (r: Rig): string => (r.con as any).stack.map((v: any) => v.title).join()
+
+let re = rig(36, 42, 'large')
+re.con.show()
+re.con.go('FEED')
+await re.settle()
+for (let i = 0; i < 12; i++) { re.con.scrollBy(20); await re.settle() }
+const deep = re.con.top.scroll
+re = await reload(re)
+ok('reload: the feed at the same row, past its first page', re.con.top.title === 'FEED' && deep > 200 && re.con.top.scroll === deep, [deep, re.con.top.scroll])
+re.con.open('feed -p p0')
+await re.settle()
+re = await reload(re)
+ok('reload: a thread over the feed', titles(re) === 'CYBERSPACE,FEED,ENTRY' && /Which drive/.test(re.text()), titles(re))
+re.con.back()
+await re.settle()
+ok('reload: and the feed under it at its row', re.con.top.scroll === deep, re.con.top.scroll)
+
+re.con.open('circ hardware')
+await re.settle()
+re.con.input('half a li', 9)
+re = await reload(re)
+ok('reload: the room and the unsent line', /#hardware/.test(re.text()) && re.con.top.text!.value === 'half a li', re.text())
+await re.tap('act0')
+re = await reload(re)
+ok('reload: the room list falls back to its room', re.con.top.title === 'cIRC')
+
+re.con.go('GLOBE')
+await re.settle()
+await re.tap('next')
+await re.tap('next')
+re = await reload(re)
+ok('reload: the pin on the globe', re.con.top.mark!.join() === 'GLOBE,kestrel', re.con.top.mark)
+
+re.con.go('INDEX')
+re.con.files()
+await re.settle()
+await re.tap('fnotes.txt')
+re.con.input('changed', 3)
+re = await reload(re)
+ok('reload: the editor over its list, with the unsaved text and the caret', titles(re) === 'CYBERSPACE,FILES,EDIT' && re.con.top.text!.value === 'changed' && re.con.top.text!.caret === 3, [titles(re), re.con.top.text])
+
+re.con.chess()
+re.con.table.want = 'white'
+re.con.table.timeMs = 300_000
+re.con.table.start()
+await re.settle()
+await touch(re, 'e2')
+await touch(re, 'e4')
+re = await reload(re)
+await sleep(420)
+await re.settle()
+ok('reload: the machine game goes on', re.con.table.history.length === 2 && re.con.table.mine && re.con.table.clock?.running === 'white', re.con.table.history)
+
+const other = await reload(re, { userId: 'u-other', username: 'other' })
+ok('reload: another member starts at the index', titles(other) === 'CYBERSPACE' && other.con.table.screen === 'menu', titles(other))
+other.con.hide()
 
 // Every key of a row is the same width.
 for (const [name, r] of [['narrow', p], ['wide', d]] as const) {

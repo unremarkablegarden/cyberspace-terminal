@@ -1,4 +1,4 @@
-import { newChessState, type ChessState, type Color, type Move } from './rules'
+import { newChessState, type ChessState, type Color, type Move } from './rules.js'
 
 export interface MultiplayerFriend {
   userId: string
@@ -589,4 +589,18 @@ export class PartyKitChessMultiplayer implements ChessMultiplayerTransport {
     if (!invite) throw new Error('INVITE IS NO LONGER AVAILABLE')
     return this.openGame({ ...invite, status: 'accepted' })
   }
+}
+
+export type LobbyGame = { gameId: string; names: string[] }
+
+/** Games with both players in the lobby list. A game with one player is a challenge still waiting for an answer. */
+export function gamesOf(users: MultiplayerFriend[]): LobbyGame[] {
+  const games = new Map<string, LobbyGame>()
+  for (const user of users) {
+    if (user.status !== 'playing' || !user.gameId) continue
+    const game = games.get(user.gameId) ?? { gameId: user.gameId, names: [] }
+    game.names.push(user.displayName ?? user.username ?? user.userId)
+    games.set(user.gameId, game)
+  }
+  return [...games.values()].filter(game => game.names.length > 1)
 }

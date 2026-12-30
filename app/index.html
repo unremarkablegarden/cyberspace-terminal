@@ -40,7 +40,7 @@
     /* Big layout: two rows, arrows as an inverted T on the right. */
     .phone #keys.big {
       display: grid; grid-template-columns: 1fr 1fr 12px 1fr 1fr 1fr;
-      grid-template-areas: "esc tab . . up ." "mod jobs . left down right";
+      grid-template-areas: "esc tab . . up enter" "mod jobs . left down right";
     }
     .cap {
       flex: 1; min-width: 0; min-height: 44px; padding: 0;
@@ -62,11 +62,16 @@
     }
     .console #tube { height: 100%; aspect-ratio: auto; cursor: default; }
     .console #slot { touch-action: none; }
+    /* Booted into the console: the terminal has the console's width and fills the
+       slot. --tall is its height with the soft keyboard down, from desk.ts; it
+       keeps that height and is moved behind the keyboard to show the caret. */
+    .tall #slot { overflow: hidden; }
+    .tall.phone:not(.console) #tube { height: var(--tall); max-height: none; aspect-ratio: auto; }
     .console #keys, .console #keys.big { display: none; }
     /* The text is drawn on the tube; the input is there for the browser. */
     .desk-field {
       position: absolute; box-sizing: border-box; margin: 0; border: 0; resize: none; opacity: 0;
-      overflow: hidden; background: transparent; font-family: ui-monospace, monospace;
+      overflow: hidden; background: transparent; tab-size: 1; font-family: ui-monospace, monospace;
     }
   </style>
 </head>

@@ -3,6 +3,7 @@
 // rows onto the tube's grid, so a page can be taller than the screen.
 
 import { CellGrid, NORMAL, BRIGHT, BOLD, DIM, MUTED } from '@cyberspace/crt/term'
+import type { TextSpec } from './view.js'
 import { frame, hline, label, plain, wrap, PixelCanvas, type Grid, type PixelFont, type Rect, type Span } from '@cyberspace/tui'
 
 /** The two cuts of the face the console draws in. */
@@ -13,8 +14,12 @@ export interface Face {
 
 /** A drag that starts in a region, in pixels of the grid. */
 export interface Drag {
+  /** The press, in pixels from the region's top left. False declines it, and the press is a tap or a scroll. */
+  start?(x: number, y: number): boolean
   move(dx: number, dy: number, x: number, y: number): void
   end?(): void
+  /** The one direction it answers to. A press that sets off the other way scrolls the page. */
+  axis?: 'x' | 'y'
 }
 
 export interface Hit extends Rect {
@@ -23,6 +28,12 @@ export interface Hit extends Rect {
   /** x and y are the tapped point in pixels from the region's top left. */
   act(x: number, y: number): void
   drag?: Drag
+  /** Left and Right while it has the keyboard focus; Enter then steps up. */
+  step?(by: 1 | -1): void
+  /** Arrows while it has the keyboard focus. False passes the arrow on. The region draws its own focus. */
+  steer?(dx: number, dy: number): boolean
+  /** Enter while it has the keyboard focus, in place of act. */
+  enter?(): void
   /** Left out of keyboard focus: a region with a control of its own elsewhere. */
   pointer?: boolean
 }
@@ -36,8 +47,8 @@ const DOUBLE = new Map([...'─═│║┌╔┐╗└╚┘╝├╠┤╣┬�
 export class Page {
   readonly g: CellGrid
   readonly hits: Hit[] = []
-  /** Where the text field is drawn, and how far inside it the text starts, in cells. The host lays the real input over it. */
-  field: (Rect & { padX: number; padY: number }) | null = null
+  /** Where the text fields are drawn, and how far inside each the text starts, in cells. The host lays real inputs over them. */
+  readonly fields: (Rect & { padX: number; padY: number; spec: TextSpec })[] = []
 
   constructor(readonly face: Face, readonly cols: number, readonly rows: number) {
     this.g = new CellGrid(face.regular, Math.max(1, cols), Math.max(1, rows))
@@ -87,6 +98,18 @@ export class Page {
     const room = r.w - 4
     if (left) label(this.grid, r, left, { edge: 'bottom', max: room })
     if (right && [...left].length + [...right].length + 5 <= room) label(this.grid, r, right, { edge: 'bottom', align: 'right' })
+  }
+
+  /** A one-line field with its value and caret, `on` while it is the one being edited. */
+  input(r: Rect, f: TextSpec, on: boolean, title = ''): void {
+    this.box(r, title, '', on)
+    const room = r.w - 4
+    const shown = f.kind === 'password' ? '*'.repeat(f.value.length) : f.value
+    // A value wider than the box is shown from where the caret still fits.
+    const from = on ? Math.max(0, f.caret - room + 1) : 0
+    this.text(r.x + 2, r.y + 1, shown.slice(from, from + room), NORMAL)
+    if (on) this.text(r.x + 2 + f.caret - from, r.y + 1, shown[f.caret] ?? ' ', NORMAL, 1)
+    this.fields.push({ ...r, padX: 2, padY: 1, spec: f })
   }
 
   /** The title rule across the top, as feed(1) draws its masthead. */

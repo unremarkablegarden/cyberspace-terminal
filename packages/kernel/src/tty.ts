@@ -28,6 +28,12 @@ export interface TtyControl {
   setCooked(): void
   get cols(): number
   get rows(): number
+  /**
+   * Called after cols and rows have changed; the program repaints whole. The host
+   * changes them only while the program in the foreground has set this, and puts
+   * the boot size back afterwards. Cleared on setCooked().
+   */
+  onResize: (() => void) | null
   /** Echo: display bytes originating from the keyboard rather than a program. */
   echo(s: string): void
   /**
@@ -78,6 +84,7 @@ export class Tty implements TtyControl {
 
   /** Whether the running program wants a caret shown. See paint(). */
   caret = true
+  onResize: (() => void) | null = null
 
   /**
    * Whether the alt screen (DECSET 1049 or 47) is up, tracked from the bytes written.
@@ -268,6 +275,18 @@ export class Tty implements TtyControl {
     this.out(bytes(s), true)
   }
 
+  /** Whether the program in the foreground can take a new size. */
+  get resizable(): boolean {
+    return !!(this.fgView ?? this).onResize
+  }
+
+  /** The host has resized the device. */
+  resize(cols: number, rows: number): void {
+    this.cols = cols
+    this.rows = rows
+    ;(this.fgView ?? this).onResize?.()
+  }
+
   private trackAlt(s: string): void {
     // 47 is the older switch without cursor save; Vim's builtin xterm uses it.
     const up = Math.max(s.lastIndexOf('\x1b[?1049h'), s.lastIndexOf('\x1b[?47h'))
@@ -334,6 +353,7 @@ export class JobTty implements TtyControl {
   raw = false
   alt = false
   caret = true
+  onResize: (() => void) | null = null
   paced = true
   quiet = new Set<string>()
   /** Set by the shell for the job; the device consults them while the view is in the foreground. */
@@ -356,6 +376,7 @@ export class JobTty implements TtyControl {
   setCooked(): void {
     this.raw = false
     this.caret = true
+    this.onResize = null
     this.quiet.clear()
     this.paced = true
     if (this.fg) this.root.setCooked()

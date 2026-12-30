@@ -54,7 +54,8 @@ export interface StackSurface extends Omit<Grid, 'chars' | 'attrs'> {
 
 const paste = (into: Plane | undefined, from: Plane | undefined): void => {
   if (!into || !from) return
-  for (let i = 0; i < from.length; i++) (into as unknown[])[i] = from[i]
+  // The grid can have been resized since the snapshot.
+  for (let i = 0; i < Math.min(from.length, into.length); i++) (into as unknown[])[i] = from[i]
 }
 
 export class ScreenStack {

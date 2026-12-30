@@ -1,4 +1,4 @@
-// The board: the home screen. Each tile shows what its module holds now.
+// The index: the home screen. Each tile shows what its module holds now.
 
 import { plain, wrap } from '@cyberspace/tui'
 import { MAIL_ID, noticeText, openLine, type Notice } from '@cyberspace/apps'
@@ -13,14 +13,19 @@ import { listMail, type Conversation, type Room } from './chat.js'
 import { ThreadView } from './feed.js'
 
 const REFRESH_MS = 60_000
-const TILES = ['MEMBERS', 'CHESS', 'DOOM', 'EDIT', 'BROWSE', 'CONFIG', 'TTY', 'TUBE']
+/** The narrow layout's rows of tiles. No DOOM: it needs held keys, which a phone's key bar does not give. */
+const TILES = [['MEMBERS', 'CHESS', 'EDIT', 'CONFIG']]
+/** Logged out there are no cIRC and C-Mail panels, so both are tiles; they open the login first. */
+const GUEST_TILES = [['cIRC', 'C-MAIL', 'MEMBERS'], ['CHESS', 'EDIT', 'CONFIG']]
+/** Beside the login panel in the wide layout. */
+const WIDE_TILES = ['MEMBERS', 'CHESS', 'DOOM', 'EDIT']
 const TILE_H = 6
 const PANEL_H = 5
 const PAIR_H = 7
 
 export class BoardView extends View {
   readonly title = 'CYBERSPACE'
-  readonly module: Module = 'BOARD'
+  readonly module: Module = 'INDEX'
   override readonly full = true
 
   private notices: Notice[] = []
@@ -30,6 +35,8 @@ export class BoardView extends View {
   private timer: ReturnType<typeof setInterval> | null = null
   private unwatch: (() => void) | null = null
   private run = 0
+
+  override get mark(): string[] { return ['INDEX'] }
 
   override enter(): void {
     void this.c.loadPins()
@@ -75,8 +82,8 @@ export class BoardView extends View {
     const { c } = this
     // The wide layout has both as keys of the module row.
     if (c.wide) return []
-    if (!c.api.authed) return [{ text: 'LOGIN', act: () => c.deps.terminal('login') }, { text: 'TTY', act: () => c.go('TTY') }]
-    return [{ text: 'WRITE', act: () => c.go('WRITE') }, { text: 'cIRC', act: () => c.go('cIRC') }]
+    if (!c.api.authed) return [{ text: 'LOGIN', act: () => c.login() }]
+    return [{ text: 'WRITE', act: () => c.go('WRITE') }, { text: 'PROFILE', act: () => c.profile() }]
   }
 
   private mapRows(p: { cw: number; ch: number }, cols: number): number {
@@ -88,9 +95,11 @@ export class BoardView extends View {
     return this.c.wide ? { cw: 9, ch: 16 } : { cw: 11, ch: 20 }
   }
 
+  private get tiles(): string[][] { return this.c.api.authed ? TILES : GUEST_TILES }
+
   height(cols: number, view: number): number {
     if (this.c.wide) return Math.max(view, 24)
-    return this.mapRows(this.cell, cols) + (this.c.api.authed ? PANEL_H * 2 + PAIR_H : PANEL_H) + TILE_H * 2
+    return this.mapRows(this.cell, cols) + (this.c.api.authed ? PANEL_H * 2 + PAIR_H : PANEL_H) + TILE_H * this.tiles.length
   }
 
   draw(p: Page, view: number): void {
@@ -116,8 +125,10 @@ export class BoardView extends View {
       this.drawGuest(p, { x: 0, y, w, h: PANEL_H })
       y += PANEL_H
     }
-    const tw = w / 4
-    TILES.forEach((name, i) => this.drawTile(p, { x: (i % 4) * tw, y: y + (i >> 2) * TILE_H, w: tw, h: TILE_H }, name))
+    this.tiles.forEach((row, k) => {
+      const tw = w / row.length
+      row.forEach((name, i) => this.drawTile(p, { x: i * tw, y: y + k * TILE_H, w: tw, h: TILE_H }, name))
+    })
   }
 
   private drawWide(p: Page, view: number): void {
@@ -129,7 +140,7 @@ export class BoardView extends View {
     if (!this.c.api.authed) {
       this.drawGuest(p, { x: 0, y, w: w / 2, h: low })
       const tw = Math.floor(w / 2 / 4)
-      TILES.slice(0, 4).forEach((name, i) => this.drawTile(p, { x: w / 2 + i * tw, y, w: tw, h: low }, name))
+      WIDE_TILES.forEach((name, i) => this.drawTile(p, { x: w / 2 + i * tw, y, w: tw, h: low }, name))
       return
     }
     const q = w / 4
@@ -157,8 +168,8 @@ export class BoardView extends View {
       return
     }
     const i = p.box(r, 'LOGIN', '', true)
-    p.para(i.x + 1, i.y, i.w - 2, 'Not logged in. Inbox, feed, cIRC and C-Mail need an account.', NORMAL, i.h)
-    p.hit('login', r, () => this.c.deps.terminal('login'))
+    p.para(i.x + 1, i.y, i.w - 2, 'Not logged in. Inbox, feed, cIRC, C-Mail and Members need an account.', NORMAL, i.h)
+    p.hit('login', r, () => this.c.login())
   }
 
   private drawInbox(p: Page, r: { x: number; y: number; w: number; h: number }): void {
@@ -222,10 +233,10 @@ export class BoardView extends View {
 
   private open(name: string): void {
     const { deps } = this.c
-    if (name === 'TUBE') deps.phosphor()
-    else if (name === 'CONFIG') deps.settings()
-    else if (name === 'TTY') deps.terminal('')
-    else if (name === 'MEMBERS') deps.terminal(this.c.api.authed ? 'directory' : 'login')
+    if (name === 'CHESS') this.c.chess()
+    else if (name === 'MEMBERS') this.c.members()
+    else if (name === 'EDIT') this.c.files()
+    else if (name === 'cIRC' || name === 'C-MAIL' || name === 'CONFIG') this.c.go(name)
     else deps.terminal(name.toLowerCase())
   }
 }

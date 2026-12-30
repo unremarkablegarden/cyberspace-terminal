@@ -15,3 +15,5 @@ export {
   decodeOutlines, joinRing, toWorld, latLonToVector3, lookAt, graticule, fillPolygons, FOCAL, HORIZON,
   type GlobePin, type Outlines, type World,
 } from './globe.js'
+export { loginFault, needsCode, openHome } from './login.js'
+export { restartHome, rewrapHome } from './homesync.js'

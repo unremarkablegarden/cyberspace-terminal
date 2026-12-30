@@ -88,6 +88,7 @@ export function drawRecord(p: Page, y: number, entry: FeedEntry, act: () => void
 export class FeedView extends View {
   readonly title = 'FEED'
   readonly module: Module = 'FEED'
+  override get mark(): string[] { return ['FEED'] }
 
   private posts = new Posts(this.c.api)
   private queued: FeedEntry[] = []
@@ -223,6 +224,7 @@ export class FeedView extends View {
 export class ThreadView extends View {
   readonly title = 'ENTRY'
   readonly module: Module = 'FEED'
+  override get mark(): string[] { return ['thread', this.id] }
 
   private entry: FeedEntry | null
   private replies: FeedReply[] = []

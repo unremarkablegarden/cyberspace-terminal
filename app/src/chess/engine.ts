@@ -1,7 +1,7 @@
 import {
   getMoves, sameSquare, squareName,
   type ChessState, type Kind, type Move, type Square,
-} from './rules'
+} from '@cyberspace/apps/chess'
 import type { EngineAnswer, EngineAsk } from './engine.worker'
 
 const PIECE_LETTER: Record<Kind, string> = {

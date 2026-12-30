@@ -28,6 +28,9 @@ const PADS: Cap[] = [
   { key: 'ArrowDown', cap: '↓', label: 'Down', glyph: true },
 ]
 
+/** Console boot only, where the soft keyboard stays down for a program that needs no typing. */
+const ENTER: Cap = { key: 'Enter', cap: '↵', label: 'Enter', glyph: true }
+
 /** The rows while ^ is armed: the control keys the shell and job control read, F1 for the config box, and the clipboard. */
 const CTRL_KEYS: Cap[][] = [
   [
@@ -55,7 +58,7 @@ export interface Clipboard {
  * Big layout height in CSS px: two rows of 44px caps, a 4px gap, 6px padding
  * top and bottom. Must match the #keys and .cap rules in index.html.
  */
-const BIG_H = 44 * 2 + 4 + 12
+export const BIG_H = 44 * 2 + 4 + 12
 /**
  * How far the big layout may shrink the canvas, in CSS px of height. An
  * iPhone 17 with the soft keyboard up is about 4px short of fitting it at
@@ -82,6 +85,9 @@ export class KeyBar {
   private big = false
   /** A full hardware keyboard is in use, and no soft keyboard is open. */
   private hw = false
+
+  /** Whether the bar has an Enter cap. */
+  private enter = false
 
   constructor(private el: HTMLElement, private keyboard: Keyboard, private clip: Clipboard) {
     this.render()
@@ -131,6 +137,11 @@ export class KeyBar {
     }
   }
 
+  showEnter(): void {
+    this.enter = true
+    this.render()
+  }
+
   private hardware(on: boolean): void {
     if (this.hw === on) return
     this.hw = on
@@ -167,6 +178,7 @@ export class KeyBar {
       // an inverted T on the right.
       const all = [...caps(PADS), mod, jobs]
       const areas = ['esc', 'tab', 'left', 'right', 'up', 'down', 'mod', 'jobs']
+      if (this.enter) { all.push(this.cap(ENTER)); areas.push('enter') }
       all.forEach((b, i) => { b.style.gridArea = areas[i]! })
       this.el.replaceChildren(...all)
       return
@@ -174,7 +186,7 @@ export class KeyBar {
     // In the big layout ^ sits bottom left, so it stays there while armed.
     const rows = this.armed
       ? [caps(CTRL_KEYS[0]!), this.big ? [mod, ...caps(CTRL_KEYS[1]!)] : [...caps(CTRL_KEYS[1]!), mod]]
-      : [[...caps(PADS), mod, jobs]]
+      : [[...caps(PADS), ...(this.enter ? [this.cap(ENTER)] : []), mod, jobs]]
     this.el.replaceChildren(...rows.map(r => {
       const div = document.createElement('div')
       div.className = 'row'

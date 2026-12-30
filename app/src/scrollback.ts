@@ -12,7 +12,7 @@ export class Scrollback {
   /** How many rows above the live bottom the view sits. 0 is live. */
   back = 0
 
-  constructor(private xt: Terminal, private rows: number, private snd: Sound) {}
+  constructor(private xt: Terminal, private rows: () => number, private snd: Sound) {}
 
   reset(): void {
     this.back = 0
@@ -27,7 +27,7 @@ export class Scrollback {
   moves(key: string, ctrl: boolean, shift: boolean): number {
     if (!shift) return 0
     if (ctrl) return key === 'ArrowUp' ? 1 : key === 'ArrowDown' ? -1 : 0
-    return key === 'PageUp' ? this.rows - 1 : key === 'PageDown' ? -(this.rows - 1) : 0
+    return key === 'PageUp' ? this.rows() - 1 : key === 'PageDown' ? -(this.rows() - 1) : 0
   }
 
   /**

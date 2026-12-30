@@ -5,7 +5,7 @@ import type { Console } from './console.js'
 import type { Notice } from '@cyberspace/apps'
 import type { Page } from './page.js'
 
-export type Module = 'BOARD' | 'INBOX' | 'FEED' | 'cIRC' | 'C-MAIL' | 'GLOBE' | 'WRITE' | 'TTY'
+export type Module = 'INDEX' | 'INBOX' | 'FEED' | 'cIRC' | 'C-MAIL' | 'GLOBE' | 'WRITE' | 'CONFIG'
 
 export interface Action {
   text: string
@@ -23,6 +23,8 @@ export interface TextSpec {
   multiline: boolean
   max: number
   label: string
+  /** The host's input for it: its soft keyboard, autofill and masking. Plain text when unset. */
+  kind?: 'text' | 'find' | 'email' | 'password' | 'code'
 }
 
 /** Where the body stands, for a side rail. In rows. */
@@ -32,12 +34,23 @@ export interface Position {
   total: number
 }
 
+/** One screen of a stored console: what Console.make() opens it from, and where it stood. */
+export interface Place {
+  mark: string[]
+  scroll?: number
+  /** The line in the view's field. Longer texts are kept as drafts. */
+  line?: string
+  caret?: number
+}
+
 export abstract class View {
   abstract readonly title: string
   /** The key lit in the module row of the wide layout. */
   abstract readonly module: Module
   /** Rows of the body above the visible part. */
   scroll = 0
+  /** Row to scroll to once the body is long enough, after a reload. Dropped when loading ends short of it. */
+  seek: number | null = null
   /** True keeps the body at its end while it is at its end, as a log does. */
   readonly stick: boolean = false
   /** Use the whole width in the wide layout instead of a reading column. */
@@ -46,9 +59,31 @@ export abstract class View {
   loading = false
   /** One line in the masthead, for a failure or a result. */
   status = ''
+  /** The text being edited. A view with several fields draws them all and changes this. */
   text: TextSpec | null = null
 
   constructor(protected readonly c: Console) {}
+
+  /** Put the view back where it stood. Before enter(). */
+  settle(at: Place): void {
+    this.seek = at.scroll || null
+    const { text } = this
+    if (!text) return
+    if (at.line !== undefined) text.value = at.line
+    text.caret = Math.min(text.value.length, at.caret ?? text.caret)
+  }
+
+  /** Null when the view is not opened again after a reload. */
+  get place(): Place | null {
+    const { mark, text } = this
+    if (!mark) return null
+    return {
+      mark,
+      // A log opens at its end.
+      ...(!this.stick && { scroll: this.seek ?? this.scroll }),
+      ...(text && { caret: text.caret, ...(!text.multiline && { line: text.value }) }),
+    }
+  }
 
   /** The view came on screen: opened, uncovered, or the console was shown. */
   enter(): void {}
@@ -81,4 +116,10 @@ export abstract class View {
   typed(): void {}
   /** Enter in a single-line field. */
   submit(): void {}
+  /** Move to the next or previous field. False when there is none that way. */
+  hop(_by: 1 | -1): boolean { return false }
+  /** What Console.make() opens this view from after a reload. Null for one that is not opened again. */
+  get mark(): string[] | null { return null }
+  /** Keep the view on screen when the session changes: the change is its own doing. */
+  get holds(): boolean { return false }
 }

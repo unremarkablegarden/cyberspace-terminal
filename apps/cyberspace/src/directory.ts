@@ -129,8 +129,8 @@ export function directoryProgram(api: ApiClient, pixels: () => DirectoryPixels, 
     if (!p.tty) { p.err('directory: no tty\n'); return 1 }
     if (!api.authed) { p.err('directory: not logged in\n'); return 1 }
     const tty = p.tty
-    const cols = tty.cols
-    const rows = tty.rows
+    let cols = tty.cols
+    let rows = tty.rows
     const s = new Surface(cols, rows)
     const stack = new ScreenStack(s as never)
     const pics = pixels()
@@ -671,6 +671,18 @@ export function directoryProgram(api: ApiClient, pixels: () => DirectoryPixels, 
       s.invalidate()
       paint()
       pump()
+    }
+    tty.onResize = () => {
+      cols = tty.cols
+      rows = tty.rows
+      Object.assign(outer, { w: cols, h: rows })
+      Object.assign(inner, { w: cols - 2, h: rows - 2 })
+      if (phase === 'reveal') finishReveal()
+      s.resize(cols, rows)
+      reveal()
+      draw()
+      stack.show()
+      tty.paint(s.render())
     }
     try {
       relist()

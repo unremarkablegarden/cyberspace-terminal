@@ -12,7 +12,8 @@ import { box } from './modal.js'
 import { dial, hangup } from './modem.js'
 import { PAGES_QUOTA, PAGES_TYPES, isPagesButton, normalisePagesPath } from './pages.js'
 import type { HomeKey } from './homekey.js'
-import { restartHome, rewrapHome, unlockHome } from './homesync.js'
+import { restartHome, rewrapHome } from './homesync.js'
+import { loginError, loginFault, needsCode, openHome } from './login.js'
 import { askPrevious, confirm } from './sync.js'
 
 export interface CsHooks {
@@ -67,21 +68,6 @@ function fail(p: Proc, name: string, e: unknown): number {
   return 1
 }
 
-/**
- * What login(1) says in place of the server's wording. An unverified address is
- * refused on every authenticated request, and the machine sends no verification
- * mail, so the message names where to ask for one. Null leaves the error alone.
- */
-function loginError(e: unknown): string | null {
-  if (!(e instanceof ApiError)) return null
-  if (e.status === 401) return 'Login incorrect'
-  if (e.code === 'TOTP_INVALID') return 'Code incorrect'
-  if (e.code === 'EMAIL_NOT_VERIFIED') return 'E-mail not verified; verify at cyberspace.online'
-  return null
-}
-
-const needsCode = (e: unknown): boolean => e instanceof ApiError && e.code === 'TOTP_REQUIRED'
-
 const when = (v: unknown): string => {
   const d = typeof v === 'number' || typeof v === 'string' ? new Date(v) : null
   return d && !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : ''
@@ -98,10 +84,8 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
     let previous = false
     let typed = ''
     const unlock = async (password: string) => {
-      if (!api.supporter || !hooks?.homeKey) return
       typed = password
-      // A home that cannot be unlocked now is not a failed login; sync(1) says so.
-      previous = await unlockHome(api, hooks.homeKey, password).then(r => r === 'previous', () => false)
+      previous = await openHome(api, hooks?.homeKey, password)
     }
     if (p.tty) {
       username = await box<string | null>(p, null, (s, stack, done) => {
@@ -130,11 +114,7 @@ export function cyberspacePrograms(api: ApiClient, hooks?: CsHooks, snd: ChatSou
           else if (kind === 'edge' || kind === 'fail') snd.beep(220)
           else if (kind === 'cancel') snd.blip(420)
         }
-        const refusal = (e: unknown, field: number): FormError => ({
-          message: loginError(e)
-            ?? (e as { reason?: string; message?: string }).reason ?? (e as Error).message ?? String(e),
-          clear: [field],
-        })
+        const refusal = (e: unknown, field: number): FormError => ({ message: loginFault(e), clear: [field] })
         // The two-factor code, in a box that takes the place of the login form. False when dismissed.
         const askCode = (submit: (code: string) => Promise<unknown>) => new Promise<boolean>(resolve => {
           const r = form.rect(s)

@@ -49,12 +49,11 @@ export const edit: Program = async p => {
   }
 
   const tty = p.tty
-  const cols = tty.cols
-  const rows = tty.rows
+  let cols = tty.cols
+  let rows = tty.rows
   const width = (spans: Span[]): number => spans.reduce((n, x) => n + cells(x.text), 2)
   const full = [...undoHint((p.env.OSTYPE ?? '').startsWith('darwin')), ...HINT]
-  const hint = cols - 2 - width(full) >= POS_W ? full : HINT
-  const hintW = width(hint)
+  const legend = (): Span[] => (cols - 2 - width(full) >= POS_W ? full : HINT)
   const s = new Surface(cols, rows)
   const buf = new TextBuffer({ initial, width: cols, clipboard: t => tty.copy(t) })
   const stack = new ScreenStack(s as never)
@@ -72,6 +71,7 @@ export const edit: Program = async p => {
   const print = new Reveal({ onTick: () => paint(), onBlip: () => tty.paint(OSC_BLIP) })
 
   const paint = (): void => {
+    const hint = legend(), hintW = width(hint)
     s.clear()
     const outer = { x: 0, y: 0, w: cols, h: rows }
     const text = { x: 1, y: 1, w: cols - 2, h: rows - 2 }
@@ -192,6 +192,18 @@ export const edit: Program = async p => {
   s.invalidate()
   // Frames drawn while stopped are dropped; back in the foreground, redraw.
   p.onCont = () => { s.invalidate(); paint() }
+  tty.onResize = () => {
+    cols = tty.cols
+    rows = tty.rows
+    print.finish()
+    s.resize(cols, rows)
+    buf.setWidth(cols - 2)
+    paint()
+    if (stack.active) {
+      stack.show()
+      tty.paint(s.render())
+    }
+  }
 
   try {
     // Folded at the text width, which drawBuffer sets on the first paint.

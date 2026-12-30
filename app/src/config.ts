@@ -14,6 +14,9 @@ export const ANDROID = /android/i.test(navigator.userAgent)
 /** An Android tablet: the 80x25 machine, with the phone's soft keyboard and key bar. */
 export const ANDROID_TABLET = ANDROID && !MOBILE
 
+/** The phone layout: a 4:3 canvas at the top, the soft keyboard and the key bar. */
+export const PHONE = MOBILE || ANDROID_TABLET
+
 /** An iPad: touch on a 'Mac' or 'iPad' user agent. Its keyboards have no F row or Escape. */
 export const TABLET = !MOBILE && navigator.maxTouchPoints > 1 && /ipad|macintosh/i.test(navigator.userAgent)
 
@@ -39,15 +42,15 @@ export const GRIDS = ['44x20', '80x25', '132x43']
 
 /**
  * The grid chosen in F1, else the device's own: 44x20 on a phone, 80x25 elsewhere.
- * Read once at load, since nothing resizes the tty after boot; a change in F1 reloads the page.
+ * Set at load, or by setGrid(). A change in F1 reloads the page.
  * Read from localStorage directly because store.ts imports this file.
  */
-export const GRID_SIZE = ((): string => {
+export let GRID_SIZE = ((): string => {
   const saved = localStorage.getItem(STORE_PREFIX + 'grid')
   return saved && GRIDS.includes(saved) ? saved : MOBILE ? '44x20' : '80x25'
 })()
 
-export const [COLS, ROWS] = GRID_SIZE.split('x').map(Number)
+export let [COLS, ROWS] = GRID_SIZE.split('x').map(Number)
 export const HOME = '/home/guest'
 
 /** A member's home sits next to guest's on the same OPFS mount. */
@@ -94,4 +97,13 @@ export const ENV = {
   OSTYPE: MAC ? 'darwin' : /Win/.test(navigator.platform) ? 'msys' : 'linux-gnu',
   COLUMNS: String(COLS),
   LINES: String(ROWS),
+}
+
+/** Another grid than the one chosen at load: before the shell starts, or for a program that takes a new size. */
+export function setGrid(cols: number, rows: number): void {
+  COLS = cols
+  ROWS = rows
+  GRID_SIZE = `${cols}x${rows}`
+  ENV.COLUMNS = String(cols)
+  ENV.LINES = String(rows)
 }

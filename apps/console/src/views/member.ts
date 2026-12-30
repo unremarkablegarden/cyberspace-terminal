@@ -5,6 +5,7 @@ import { fetchProfile, latLonToVector3, lookAt, type FeedProfile } from '@cybers
 import type { View as Eye } from '@cyberspace/tui'
 import { BOLD, BRIGHT, DIM, MUTED, NORMAL, path, type Page } from '../page.js'
 import { scaleFor } from '../map.js'
+import type { Tie } from '../ties.js'
 import { View, type Action, type Module } from '../view.js'
 import { MailThreadView } from './chat.js'
 import { Posts, ThreadView, drawRecord, record } from './feed.js'
@@ -19,6 +20,8 @@ const EASE = 0.25
 const DONE = 0.004
 /** Pixels around a tap within which a pin is taken. */
 const REACH = 24
+const KEY_H = 3
+const TIES = { follow: ['FOLLOW', 'UNFOLLOW'], mute: ['MUTE', 'UNMUTE'], block: ['BLOCK', 'UNBLOCK'] } as const
 const FACE = { w: 14, h: 12 }
 /** Columns from which the globe and the card stand side by side. */
 const BESIDE = 60
@@ -94,12 +97,13 @@ function card(v: View['c'], p: Page | null, r: { x: number; y: number; w: number
 /** C-Mail, or login first. */
 function mail(c: View['c'], who: string): void {
   if (c.api.authed) c.push(new MailThreadView(c, who))
-  else c.deps.terminal('login')
+  else c.login(() => mail(c, who))
 }
 
 export class GlobeView extends View {
   readonly title = 'GLOBE'
   readonly module: Module = 'GLOBE'
+  override get mark(): string[] { return ['GLOBE', this.c.pins[this.sel]?.username ?? this.want ?? ''] }
 
   private yaw = 0
   private pitch = 0
@@ -111,13 +115,20 @@ export class GlobeView extends View {
   private last = 0
   private seen: { i: number; x: number; y: number }[] = []
 
-  constructor(c: View['c']) {
+  /** `want`: the member whose pin is selected once the pins are in. */
+  constructor(c: View['c'], private want?: string) {
     super(c)
     // Central Europe, where globe(1) opens.
     Object.assign(this, lookAt(latLonToVector3(50, 15)))
   }
 
-  override enter(): void { void this.c.loadPins() }
+  override enter(): void {
+    void this.c.loadPins().then(() => {
+      const i = this.want ? this.c.pins.findIndex(p => p.username === this.want) : -1
+      this.want = undefined
+      if (i >= 0 && this.sel < 0) this.select(i)
+    })
+  }
 
   override animate(now: number): boolean {
     if (now - this.last < TICK_MS) return false
@@ -156,7 +167,7 @@ export class GlobeView extends View {
     if (!pin) {
       return [
         { text: 'RANDOM', off: none, act: () => this.select(Math.floor(Math.random() * this.c.pins.length)) },
-        { text: 'MEMBERS', act: () => this.c.deps.terminal(this.c.api.authed ? 'directory' : 'login') },
+        { text: 'MEMBERS', act: () => this.c.members() },
       ]
     }
     return [
@@ -227,14 +238,81 @@ const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 export class MemberView extends View {
   readonly title = 'MEMBER'
   readonly module: Module = 'GLOBE'
+  override get mark(): string[] { return ['member', this.who] }
   private posts: Posts
+  /** LOGOUT takes two presses; the first turns it into CONFIRM. */
+  private sure = false
+  /** BLOCK takes two as well: it ends the follows both ways, and unblocking does not bring them back. */
+  private blocking = false
+  private busy = false
 
   constructor(c: View['c'], private who: string) {
     super(c)
     this.posts = new Posts(c.api, who)
   }
 
-  override enter(): void { if (this.posts.cursor === undefined) void this.more() }
+  override enter(): void {
+    if (this.posts.cursor === undefined) void this.more()
+    this.c.ties.load()
+  }
+
+  override leave(): void { this.sure = this.blocking = false }
+
+  /** Keys for another member. None on the own card, or logged out. */
+  private get tied(): boolean { return this.c.api.authed && this.who.toLowerCase() !== this.c.me.toLowerCase() }
+
+  private async tie(kind: Tie | 'poke'): Promise<void> {
+    const { ties, snd } = this.c
+    const id = people.get(this.c, this.who)?.userId
+    if (this.busy || !id || (kind !== 'poke' && ties.has(kind, this.who, id) === undefined)) { snd.beep(220, 0.04); return }
+    if (kind === 'block' && !this.blocking && !ties.has('block', this.who, id)) {
+      this.blocking = true
+      this.c.redraw()
+      return
+    }
+    this.blocking = false
+    this.busy = true
+    try {
+      if (kind === 'poke') this.status = await ties.poke(this.who) ? 'POKED' : 'ALREADY POKED'
+      else {
+        const on = await ties.toggle(kind, this.who, id)
+        this.status = { follow: ['UNFOLLOWED', 'FOLLOWING'], mute: ['UNMUTED', 'MUTED'], block: ['UNBLOCKED', 'BLOCKED'] }[kind][Number(on)]!
+      }
+      snd.blip(660, 0.06, 0)
+    } catch (e) {
+      this.status = (e as Error).message
+      snd.beep(220, 0.12)
+    }
+    this.busy = false
+    this.c.redraw()
+  }
+
+  private keyRows(cols: number): number { return this.tied ? KEY_H * (cols >= BESIDE ? 1 : 2) : 0 }
+
+  private drawTies(p: Page, y: number): void {
+    const id = people.get(this.c, this.who)?.userId
+    const across = p.cols >= BESIDE ? 4 : 2, w = Math.floor(p.cols / across)
+    const key = (i: number, text: string, act: () => void, opts: { filled?: boolean; off?: boolean }): void =>
+      p.key(`tie${i}`, { x: (i % across) * w, y: y + Math.floor(i / across) * KEY_H, w, h: KEY_H }, text, act, opts)
+    const tie = (i: number, kind: Tie): void => {
+      const on = this.c.ties.has(kind, this.who, id)
+      const sure = kind === 'block' && this.blocking
+      key(i, sure ? 'CONFIRM' : TIES[kind][Number(!!on)]!, () => { void this.tie(kind) }, { filled: sure, off: on === undefined })
+    }
+    tie(0, 'follow')
+    key(1, 'POKE', () => { void this.tie('poke') }, { off: !id })
+    tie(2, 'mute')
+    tie(3, 'block')
+  }
+
+  private async logout(): Promise<void> {
+    if (!this.sure) { this.sure = true; this.c.redraw(); return }
+    this.sure = false
+    this.status = 'LOGGING OUT'
+    this.c.redraw()
+    // The session change that follows puts the console back on the index.
+    await this.c.deps.signOut()
+  }
 
   private async more(): Promise<void> {
     if (this.loading || this.posts.done || !this.c.api.authed) return
@@ -247,9 +325,12 @@ export class MemberView extends View {
   override nearEnd(): void { if (this.posts.entries.length) void this.more() }
 
   override actions(): Action[] {
+    if (this.who === this.c.me) {
+      return [{ text: this.sure ? 'CONFIRM' : 'LOGOUT', plain: !this.sure, off: !!this.status, act: () => { if (!this.status) void this.logout() } }]
+    }
     return [
       { text: 'C-MAIL', act: () => mail(this.c, this.who) },
-      { text: 'BOARD', act: () => this.c.go('BOARD') },
+      { text: 'INDEX', act: () => this.c.go('INDEX') },
     ]
   }
 
@@ -258,14 +339,15 @@ export class MemberView extends View {
   }
 
   height(cols: number): number {
-    return this.cardRows(cols) + 1 + this.posts.entries.reduce((n, e) => n + record(e, cols).rows.length + 3, 0)
+    return this.cardRows(cols) + this.keyRows(cols) + 1 + this.posts.entries.reduce((n, e) => n + record(e, cols).rows.length + 3, 0)
   }
 
   draw(p: Page): void {
     const h = this.cardRows(p.cols)
     p.box({ x: 0, y: 0, w: p.cols, h }, `@${this.who}`, '', true)
     card(this.c, p, { x: 2, y: 1, w: p.cols - 4, h: h - 2 }, this.who)
-    let y = h + 1
+    if (this.tied) this.drawTies(p, h)
+    let y = h + this.keyRows(p.cols) + 1
     for (const e of this.posts.entries) y += drawRecord(p, y, e, () => this.c.push(new ThreadView(this.c, { entry: e }))) + 1
     if (!this.posts.entries.length && !this.loading && this.c.api.authed) p.text(1, y - 1, 'No entries', MUTED)
   }

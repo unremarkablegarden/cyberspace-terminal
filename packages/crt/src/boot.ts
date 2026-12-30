@@ -282,8 +282,10 @@ async function post(ctx: BootCtx): Promise<void> {
   ctx.term.newline()
   ctx.setBaud(19200)
   const bytes = cols >= 68 ? 16 : 8
+  // Below 44 columns there is no room for the printable column, so the row ends after the bytes.
+  const width = cols < 44 ? 33 : cols
   for (let row = 0; row < 6; row++) {
-    await ctx.typeln(hexRow(0x10f000 + row * bytes, bytes).slice(0, cols), DIM)
+    await ctx.typeln(hexRow(0x10f000 + row * bytes, bytes).slice(0, width), DIM)
   }
   ctx.setBaud(2400)
   await ctx.sleep(360)
@@ -359,27 +361,26 @@ async function probe(ctx: BootCtx): Promise<void> {
 // --- userland ----------------------------------------------------------------
 
 // The [ OK ] list is fabricated apart from the tty line, which reports the real
-// grid. `[ OK ] ` is 7 columns, so the two longest lines have short forms for
-// grids where they would otherwise wrap.
-function targets(ctx: BootCtx): string[] {
-  const { cols, rows } = ctx.term
-  const narrow = cols - 7 < 43
+// size of the tty, which can differ from the grid the sequence is drawn on.
+// `[ OK ] ` is 7 columns; a line with several forms takes the first that fits
+// beside it. The narrowest grid is 36 columns.
+function targets(ctx: BootCtx, tty: { cols: number; rows: number }): string[] {
+  const room = ctx.term.cols - 7
+  const fit = (...forms: string[]): string => forms.find(f => f.length <= room) ?? forms.at(-1)!
   return [
     'spawn init (pid 1)',
-    `start tty1 (vt320, ${cols}x${rows})`,
-    narrow ? 'seed csprng from getRandomValues()'
-           : 'seed csprng from crypto.getRandomValues()',
+    `start tty1 (vt320, ${tty.cols}x${tty.rows})`,
+    fit('seed csprng from crypto.getRandomValues()', 'seed csprng from getRandomValues()', 'seed csprng'),
     'resolved cyberspace.online',
-    narrow ? 'tls handshake  TLSv1.3'
-           : 'tls handshake  TLSv1.3 ECDHE-RSA-AES256-GCM',
+    fit('tls handshake  TLSv1.3 ECDHE-RSA-AES256-GCM', 'tls handshake  TLSv1.3'),
     'bind realtime socket',
     'firebase auth channel ready',
-    'reached target network-online.target',
-    'reached target multi-user.target',
+    fit('reached target network-online.target', 'reached target network'),
+    fit('reached target multi-user.target', 'reached target multi-user'),
   ]
 }
 
-async function services(ctx: BootCtx): Promise<void> {
+async function services(ctx: BootCtx, tty: { cols: number; rows: number }): Promise<void> {
   // A boot log scrolls faster than the shell's own output rate.
   ctx.setBaud(9600)
 
@@ -393,7 +394,7 @@ async function services(ctx: BootCtx): Promise<void> {
   ctx.term.newline()
   await ctx.sleep(180)
 
-  for (const target of targets(ctx)) {
+  for (const target of targets(ctx, tty)) {
     await ctx.type('[ ', NORMAL)
     await ctx.type('OK', BRIGHT | BOLD)
     await ctx.typeln(` ] ${target}`, NORMAL)
@@ -412,11 +413,11 @@ export async function bootSequence(
   term: BootTerm,
   snd: Sound,
   signal: AbortSignal,
-  opts?: { version?: string },
+  opts?: { version?: string; tty?: { cols: number; rows: number } },
 ): Promise<void> {
   const ctx = new BootCtx(term, snd, signal)
   await banner(ctx, opts?.version ?? '0.1')
   await post(ctx)
   await probe(ctx)
-  await services(ctx)
+  await services(ctx, opts?.tty ?? term)
 }
