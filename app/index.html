@@ -11,8 +11,10 @@
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
     /* A column: the canvas slot, then the phone key bar. Fixed to the layout
        viewport, not 100vh: on iOS Safari 100vh includes the strip under the
-       toolbar, which cut the bottom bezel off. */
-    #screen { position: fixed; inset: 0; display: flex; flex-direction: column; }
+       toolbar, which cut the bottom bezel off.
+       The background is hidden by the canvas but required: iOS 26+ fades the top
+       of an installed web app unless the fixed element there has a background colour. */
+    #screen { position: fixed; inset: 0; display: flex; flex-direction: column; background: #000; }
     /* min-height: 0 lets the slot shrink below the canvas, so the key bar is
        never pushed off the bottom of the screen. */
     #slot { position: relative; flex: 1 1 auto; min-height: 0; }
