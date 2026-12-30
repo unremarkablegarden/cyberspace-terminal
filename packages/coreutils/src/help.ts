@@ -9,7 +9,7 @@ import { builtinNames } from '@cyberspace/shell'
  * as a program without being named anywhere.
  */
 const SHELL = new Set([
-  'cat', 'chmod', 'clear', 'config', 'cp', 'date', 'echo', 'env', 'false', 'fg', 'grep', 'head', 'hostname',
+  'cat', 'chmod', 'clear', 'config', 'console', 'cp', 'date', 'echo', 'env', 'false', 'fg', 'grep', 'head', 'hostname',
   'kill', 'less', 'ls', 'mkdir', 'motd', 'mv', 'ps', 'reboot', 'rm', 'rmdir', 'sh', 'sleep',
   'sort', 'sudo', 'tail', 'touch', 'tree', 'true', 'uname', 'uniq', 'wc', 'which', 'whoami',
 ])

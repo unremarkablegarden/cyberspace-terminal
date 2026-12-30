@@ -7,10 +7,11 @@
     },
     "app": {
       "name": "app",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/apps": "workspace:*",
         "@cyberspace/compat": "workspace:*",
+        "@cyberspace/console": "workspace:*",
         "@cyberspace/coreutils": "workspace:*",
         "@cyberspace/crt": "workspace:*",
         "@cyberspace/kernel": "workspace:*",
@@ -30,9 +31,18 @@
         "workbox-window": "^7.4.1",
       },
     },
+    "apps/console": {
+      "name": "@cyberspace/console",
+      "version": "0.9.9",
+      "dependencies": {
+        "@cyberspace/apps": "workspace:*",
+        "@cyberspace/crt": "workspace:*",
+        "@cyberspace/tui": "workspace:*",
+      },
+    },
     "apps/cyberspace": {
       "name": "@cyberspace/apps",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/compat": "workspace:*",
         "@cyberspace/kernel": "workspace:*",
@@ -42,7 +52,7 @@
     },
     "packages/compat": {
       "name": "@cyberspace/compat",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/coreutils": "workspace:*",
         "@cyberspace/crt": "workspace:*",
@@ -55,7 +65,7 @@
     },
     "packages/coreutils": {
       "name": "@cyberspace/coreutils",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/kernel": "workspace:*",
         "@cyberspace/shell": "workspace:*",
@@ -64,14 +74,14 @@
     },
     "packages/crt": {
       "name": "@cyberspace/crt",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/tui": "workspace:*",
       },
     },
     "packages/kernel": {
       "name": "@cyberspace/kernel",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@bjorn3/browser_wasi_shim": "^0.4.2",
         "@zenfs/core": "^2.6.3",
@@ -79,14 +89,14 @@
     },
     "packages/shell": {
       "name": "@cyberspace/shell",
-      "version": "0.9.6",
+      "version": "0.9.9",
       "dependencies": {
         "@cyberspace/kernel": "workspace:*",
       },
     },
     "packages/tui": {
       "name": "@cyberspace/tui",
-      "version": "0.9.6",
+      "version": "0.9.9",
     },
   },
   "packages": {
@@ -279,6 +289,8 @@
     "@cyberspace/apps": ["@cyberspace/apps@workspace:apps/cyberspace"],
 
     "@cyberspace/compat": ["@cyberspace/compat@workspace:packages/compat"],
+
+    "@cyberspace/console": ["@cyberspace/console@workspace:apps/console"],
 
     "@cyberspace/coreutils": ["@cyberspace/coreutils@workspace:packages/coreutils"],
 

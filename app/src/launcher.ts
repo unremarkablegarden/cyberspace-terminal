@@ -16,6 +16,7 @@ import { NEEDS_LOGIN } from './palette'
 
 /** Shown in this order, each only when it resolves. */
 const PROGRAMS: Launchable[] = [
+  { line: 'console', summary: 'tiles and dials, for touch' },
   { line: 'login', summary: 'log in to cyberspace.online' },
   { line: 'inbox', summary: 'notifications and unread mail' },
   { line: 'feed', summary: 'posts' },

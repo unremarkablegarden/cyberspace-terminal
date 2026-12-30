@@ -22,6 +22,8 @@ export interface Overlay {
   silentKey(k: KeyInput): boolean
   /** F1 and the switcher open over it. The overlay stops painting while either is up. */
   readonly yields?: boolean
+  /** Combinations with Cmd, Ctrl or Alt are left to the browser rather than taken by the overlay. */
+  readonly browserKeys?: boolean
 }
 
 export interface KeyboardDeps {
@@ -40,8 +42,8 @@ export interface KeyboardDeps {
   activity?: () => void
   /** ^C during the cold boot skips it. Answers whether it took the key. */
   skipBoot: () => boolean
-  /** Any key switches a machine in standby on. Answers whether it took the key. */
-  powerOn: () => boolean
+  /** A key or a press on a machine in standby. Answers whether it was taken. */
+  powerOn: (by: { key?: string; press?: PointerEvent }) => boolean
   /** True once a shell is reading the tty. Before that, keys and pastes are dropped. */
   live: () => boolean
   /**
@@ -63,6 +65,9 @@ const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'])
 
 export class Keyboard {
   private woken = false
+  /** Whether the hidden soft-keyboard field takes focus. See softInput(). */
+  private soft = true
+  private softField: HTMLTextAreaElement | null = null
 
   constructor(private d: KeyboardDeps) {}
 
@@ -77,9 +82,23 @@ export class Keyboard {
   }
 
   /** A pointer press on the canvas: unlocks audio and, in standby, switches the machine on. */
-  pointer(): void {
+  pointer(press: PointerEvent): void {
     this.wake()
-    this.d.powerOn()
+    this.d.powerOn({ press })
+  }
+
+  /**
+   * Turn the soft-keyboard field on or off. Off in standby, where a tap chooses
+   * from the menu, and under the console, which has an input of its own: the
+   * field covers the canvas and takes the focus back whenever it loses it.
+   */
+  softInput(on: boolean): void {
+    this.soft = on
+    const f = this.softField
+    if (!f) return
+    f.style.display = on ? '' : 'none'
+    if (on) f.focus({ preventScroll: true })
+    else f.blur()
   }
 
   /**
@@ -108,7 +127,7 @@ export class Keyboard {
 
   /** A key by name, from the soft keyboard or from the config box's own handling. */
   press(name: string, ctrl = false, shift = false): void {
-    if (this.d.powerOn()) return
+    if (this.d.powerOn({ key: name })) return
     const overlay = this.d.overlay()
     if (!overlay?.open && this.d.scroll.key(name, ctrl, shift)) return
     if (overlay?.open) {
@@ -131,10 +150,11 @@ export class Keyboard {
     // Standby takes the key and nothing else acts on it. No key sound: the audio
     // context is still suspended here, and the press is answered by powerOn().
     // Bare modifiers and browser chords (Cmd-R, ^W) are not the switch.
-    if (!MODIFIERS.has(e.key) && !e.metaKey && !e.ctrlKey && this.d.powerOn()) {
+    if (!MODIFIERS.has(e.key) && !e.metaKey && !e.ctrlKey && this.d.powerOn({ key: e.key })) {
       e.preventDefault()
       return
     }
+    if ((e.metaKey || e.ctrlKey || e.altKey) && this.d.overlay()?.browserKeys) return
     // ev, not e: aliasKey drops the repeat flag when it rewrites the event.
     this.d.markRepeat?.(!!ev.repeat)
     // The switcher before the key click: it ticks for itself. The chord is
@@ -197,14 +217,14 @@ export class Keyboard {
   /** The job switcher from the phone key bar: opens it, or moves down one row. */
   switcher(): void {
     this.wake()
-    if (this.d.powerOn()) return
+    if (this.d.powerOn({})) return
     this.stepSwitcher(1)
   }
 
   /** F1 from the phone key bar. Over the screensaver it wakes the machine, as F1 does. */
   settings(): void {
     this.wake()
-    if (this.d.powerOn()) return
+    if (this.d.powerOn({})) return
     this.click({ key: 'F1' })
     const config = this.d.config()
     const overlay = this.d.overlay()
@@ -267,6 +287,8 @@ export class Keyboard {
       'background:transparent;color:transparent;caret-color:transparent;resize:none;' +
       'font-size:16px;touch-action:manipulation'
     field.value = SENTINEL
+    this.softField = field
+    if (!this.soft) field.style.display = 'none'
     slot.appendChild(field)
 
     const reset = () => {
@@ -276,6 +298,7 @@ export class Keyboard {
     // preventScroll: a browser that scrolls the focused field into view would
     // shift the whole fixed layout up by the keyboard height.
     const focus = () => {
+      if (!this.soft) return
       reset()
       field.focus({ preventScroll: true })
     }
@@ -286,12 +309,13 @@ export class Keyboard {
       // caret. The blur first makes Android raise a soft keyboard that was
       // dismissed while the field kept focus.
       field.style.pointerEvents = 'none'
-      slot.addEventListener('pointerdown', () => {
-        this.pointer()
+      slot.addEventListener('pointerdown', e => {
+        this.pointer(e)
+        if (!this.soft) return
         field.blur()
         focus()
       })
-    } else field.addEventListener('pointerdown', () => this.pointer())
+    } else slot.addEventListener('pointerdown', e => this.pointer(e))
     field.addEventListener('blur', () => setTimeout(focus, 0))
     focus()
 

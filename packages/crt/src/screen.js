@@ -2,7 +2,7 @@
 // The only file here that touches the DOM.
 
 import { parseBDF } from './bdf.js'
-import { Term } from './term.js'
+import { Term, FACE_ASPECT } from './term.js'
 import { CRT } from './crt.js'
 import { FONT, GRID, RENDER, PHOSPHOR } from '../config.js'
 
@@ -21,6 +21,8 @@ export class Screen {
     this.program = program
     this.cols = term.cols
     this.rows = term.rows
+    /** The grid shown instead of `term`, with its own face. Null shows `term`. See show(). */
+    this.view = null
 
     this.raf = 0
     this.t0 = 0
@@ -33,6 +35,22 @@ export class Screen {
 
   /** Set the beam tint by name or as [r, g, b]. See Crt.setPhosphor. */
   setPhosphor(tint) { this.crt.setPhosphor(tint) }
+
+  /**
+   * Show another grid on the tube, or `term` again with null.
+   *
+   * `aspect` is the face's width over height and `params` are uniform values laid
+   * over the preset. `term` keeps its cells and can be written while it is not
+   * shown. frame() resizes the source buffers when the grid's size differs.
+   *
+   * @param {{term: Term, aspect: number, params?: object} | null} view
+   */
+  show(view) {
+    this.view = view
+    this.crt.aspect = view ? view.aspect : FACE_ASPECT
+    this.crt.overrides = view?.params ?? null
+    ;(view?.term ?? this.term).dirty = true
+  }
 
   start() {
     addEventListener('keydown', this.onKeyDown)
@@ -60,19 +78,25 @@ export class Screen {
 
   _frame(t) {
     if (!this.t0) this.t0 = t
-    const { term, crt } = this
+    const { crt } = this
+    const term = this.view?.term ?? this.term
 
     if (RENDER.cursor && t - this.blinkAt > RENDER.blinkMs) {
       this.blinkAt = t
       term.cursorVisible = !term.cursorVisible
       term.dirty = true
     }
-    term.showCursor = RENDER.cursor
+    term.showCursor = RENDER.cursor && !this.view
 
     this.program?.frame?.(this, (t - this.t0) / 1000)
 
     // The CRT renders every frame, since noise, the roll bar and persistence are
     // all per-frame. The rasteriser runs only when a cell changed.
+    // The grid shown can change, or change its font, between frames.
+    if (crt.srcW !== term.w || crt.srcH !== term.h) {
+      crt.setSource(term.w, term.h)
+      term.dirty = true
+    }
     if (term.dirty) {
       term.raster()
       crt.upload(term.fb)

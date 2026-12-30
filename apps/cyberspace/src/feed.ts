@@ -1798,7 +1798,7 @@ function readState(raw: unknown): FeedState {
 }
 
 /** The reader's own filter, from their settings and lists. Failure opens the filter. */
-async function loadFilter(api: ApiClient): Promise<{ filter: FeedFilter; blog: boolean }> {
+export async function loadFilter(api: ApiClient): Promise<{ filter: FeedFilter; blog: boolean }> {
   try {
     const [settings, me] = await Promise.all([
       api.get<{ filterNSFW?: boolean; showGuildPostsInFeed?: boolean; defaultPublicPost?: boolean }>('/v1/settings'),

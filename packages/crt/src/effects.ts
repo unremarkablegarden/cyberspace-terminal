@@ -61,9 +61,26 @@ function line(term: TermLike, midX: number, midY: number, half: number): void {
   term.dirty = true
 }
 
+/**
+ * A choice on the standby screen, drawn as keys side by side. The host changes
+ * `selected` and calls redraw().
+ */
+export interface StandbyMenu {
+  options: string[]
+  selected: number
+  /** Set while standby() runs. */
+  redraw?: () => void
+  /** The option at a cell of the grid, or -1. Set while standby() runs. */
+  at?: (x: number, y: number) => number
+}
+
 const STANDBY_NAME = 'CYBERSPACE TERMINAL'
 const STANDBY_HEAD = 'STANDBY'
 const STANDBY_HINT = 'Press any key to power ON'
+const STANDBY_PICK = 'Select to power ON'
+/** Rows of a key of the menu, and the blank columns between two. */
+const PICK_ROWS = 3
+const PICK_GAP = 2
 /** Standby blink period in ms. Slower than the cursor's, so the two do not read alike. */
 const STANDBY_BLINK = 900
 
@@ -79,11 +96,25 @@ const STANDBY_BLINK = 900
  * the name is read on an unlit screen. The hint alone dips to FAINT, as the
  * low end of its blink.
  */
-export async function standby(term: TermLike, signal: AbortSignal, art?: StandbyArt): Promise<void> {
-  // The block: the picture, a blank, the two name rows, a blank, the hint.
+export async function standby(term: TermLike, signal: AbortSignal, art?: StandbyArt, menu?: StandbyMenu): Promise<void> {
+  // The block: the picture, a blank, the two name rows, a blank, the menu and a blank if any, the hint.
   const artRows = art ? art.rows + 1 : 0
-  const top = Math.max(0, (term.rows - (artRows + 4)) >> 1)
+  const menuRows = menu ? PICK_ROWS + 1 : 0
+  const top = Math.max(0, (term.rows - (artRows + menuRows + 4)) >> 1)
   const nameRow = top + artRows
+  const pickRow = nameRow + 3
+  const pickW = menu ? Math.max(...menu.options.map(o => o.length)) + 6 : 0
+  const pickX = menu ? (term.cols - menu.options.length * (pickW + PICK_GAP) + PICK_GAP) >> 1 : 0
+  const drawMenu = (m: StandbyMenu): void => m.options.forEach((name, i) => {
+    const on = i === m.selected
+    const x = pickX + i * (pickW + PICK_GAP)
+    const [tl, tr, bl, br, h, v] = [...(on ? '╔╗╚╝═║' : '┌┐└┘─│')]
+    const attr = on ? BRIGHT : DIM
+    term.text(x, pickRow, tl + h!.repeat(pickW - 2) + tr, attr)
+    term.text(x, pickRow + 1, v + ' '.repeat(pickW - 2) + v, attr)
+    term.text(x, pickRow + 2, bl + h!.repeat(pickW - 2) + br, attr)
+    term.text(x + ((pickW - name.length) >> 1), pickRow + 1, name, on ? BRIGHT | BOLD : DIM)
+  })
   const centred = (text: string, y: number, attr: number) =>
     term.text((term.cols - text.length) >> 1, y, text, attr)
   const draw = (lit: boolean) => {
@@ -100,18 +131,29 @@ export async function standby(term: TermLike, signal: AbortSignal, art?: Standby
     centred(STANDBY_NAME, nameRow, DIM | BOLD)
     centred(STANDBY_HEAD, nameRow + 1, DIM)
     // The blink swings between the dimmest text and the brightest rather than off.
-    centred(STANDBY_HINT, nameRow + 3, lit ? BRIGHT : FAINT)
+    if (menu) drawMenu(menu)
+    centred(menu ? STANDBY_PICK : STANDBY_HINT, nameRow + 3 + menuRows, lit ? BRIGHT : FAINT)
     term.dirty = true
   }
 
   let lit = true
   draw(lit)
+  if (menu) {
+    menu.redraw = () => draw(lit)
+    // A row above and below the keys counts as theirs: they are 44 px tall on a phone at the least.
+    menu.at = (x, y) => {
+      if (y < pickRow - 1 || y > pickRow + PICK_ROWS) return -1
+      const i = Math.floor((x - pickX + PICK_GAP / 2) / (pickW + PICK_GAP))
+      return i >= 0 && i < menu.options.length ? i : -1
+    }
+  }
   while (!signal.aborted) {
     // Aborted here is the power switch, not a failure.
     await sleep(STANDBY_BLINK, signal).catch(() => {})
     if (signal.aborted) break
     draw(lit = !lit)
   }
+  if (menu) menu.redraw = menu.at = undefined
   term.clear()
   term.dirty = true
 }

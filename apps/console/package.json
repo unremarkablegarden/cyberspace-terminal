@@ -1,0 +1,14 @@
+{
+  "name": "@cyberspace/console",
+  "version": "1.0.0",
+  "description": "The touch console: Cyberspace as tiles, dials and records on the CRT grid.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cyberspace/apps": "workspace:*",
+    "@cyberspace/crt": "workspace:*",
+    "@cyberspace/tui": "workspace:*"
+  }
+}

@@ -54,6 +54,20 @@
     /* U+005E sits at accent height; the padding moves it to the optical centre. */
     .cap.mod { padding-top: 8px; }
     .cap:active, .cap.mod.armed { background: var(--cap-fg, #c67b1b); color: #000; }
+    /* The console: the canvas fills the page above the soft keyboard. --inset is
+       the keyboard's height and --pan the visual viewport's offset, from desk.ts. */
+    .console #screen {
+      box-sizing: border-box; top: var(--pan, 0px);
+      padding-bottom: max(var(--inset, 0px), env(safe-area-inset-bottom, 0px));
+    }
+    .console #tube { height: 100%; aspect-ratio: auto; cursor: default; }
+    .console #slot { touch-action: none; }
+    .console #keys, .console #keys.big { display: none; }
+    /* The text is drawn on the tube; the input is there for the browser. */
+    .desk-field {
+      position: absolute; box-sizing: border-box; margin: 0; border: 0; resize: none; opacity: 0;
+      overflow: hidden; background: transparent; font-family: ui-monospace, monospace;
+    }
   </style>
 </head>
 <body>

@@ -1,6 +1,6 @@
 {
   "name": "app",
-  "version": "0.9.9",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
   "dependencies": {
     "@cyberspace/apps": "workspace:*",
     "@cyberspace/compat": "workspace:*",
+    "@cyberspace/console": "workspace:*",
     "@cyberspace/coreutils": "workspace:*",
     "@cyberspace/crt": "workspace:*",
     "@cyberspace/kernel": "workspace:*",

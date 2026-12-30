@@ -144,7 +144,7 @@ const ZOOM_STEP = 1.25
 const ZOOM_EASE = TURN_EASE
 const ZOOM_DONE = 1e-3
 /** Eye distance in model units. See View. */
-const FOCAL = 6
+export const FOCAL = 6
 /** The opening view is centred on this point: central Europe, in degrees. */
 const HOME_LAT = 50
 const HOME_LON = 15
@@ -165,7 +165,7 @@ const LABEL_GAP = 3
 /** Segments in the limb circle. */
 const LIMB_SEGMENTS = 180
 /** Front-facing test on the unit sphere with the eye at z = -FOCAL: see front(). */
-const HORIZON = -1 / FOCAL
+export const HORIZON = -1 / FOCAL
 
 const HINT_TURN: Span[] = [{ text: ' ←↑↓→ ', inverse: true, attr: DIM }, { text: ' Turn ' }]
 const HINT_ZOOM: Span[] = [{ text: ' -= ', inverse: true, attr: DIM }, { text: ' Zoom ' }]
@@ -192,35 +192,40 @@ export interface World {
   polygons: P3[][][]
 }
 
+/** The baked file in degrees: the same lines as World, before they go on the sphere. */
+export interface Outlines {
+  /** Points as [lat, lon]. */
+  arcs: [number, number][][]
+  /** Per polygon, its rings; per ring, the arcs it joins. A negative reference ~i is arc i reversed. */
+  polygons: number[][][]
+}
+
 /** The baked file (tools/globe.ts). */
-export function decodeWorld(bytes: Uint8Array): World {
+export function decodeOutlines(bytes: Uint8Array): Outlines {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let at = 0
   const n = dv.getUint16(at, true); at += 2
-  const arcs: P3[][] = []
+  const arcs: [number, number][][] = []
   for (let i = 0; i < n; i++) {
     const len = dv.getUint16(at, true); at += 2
-    const arc: P3[] = []
+    const arc: [number, number][] = []
     for (let j = 0; j < len; j++) {
       const lat = dv.getInt16(at, true) / Q; at += 2
       const lon = dv.getInt16(at, true) / Q; at += 2
-      arc.push(latLonToVector3(lat, lon))
+      arc.push([lat, lon])
     }
     arcs.push(arc)
   }
-  const polygons: P3[][][] = []
+  const polygons: number[][][] = []
   const np = dv.getUint16(at, true); at += 2
   for (let i = 0; i < np; i++) {
     const nr = dv.getUint8(at); at += 1
-    const rings: P3[][] = []
+    const rings: number[][] = []
     for (let r = 0; r < nr; r++) {
       const nref = dv.getUint16(at, true); at += 2
-      const ring: P3[] = []
+      const ring: number[] = []
       for (let k = 0; k < nref; k++) {
-        const ref = dv.getInt16(at, true); at += 2
-        const arc = ref >= 0 ? arcs[ref]! : [...arcs[~ref]!].reverse()
-        // Arcs meet end to start; the shared point is kept once.
-        for (let q = ring.length ? 1 : 0; q < arc.length; q++) ring.push(arc[q]!)
+        ring.push(dv.getInt16(at, true)); at += 2
       }
       rings.push(ring)
     }
@@ -228,6 +233,25 @@ export function decodeWorld(bytes: Uint8Array): World {
   }
   return { arcs, polygons }
 }
+
+/** The points of one ring, its arcs joined. */
+export function joinRing<T>(arcs: T[][], refs: number[]): T[] {
+  const ring: T[] = []
+  for (const ref of refs) {
+    const arc = ref >= 0 ? arcs[ref]! : [...arcs[~ref]!].reverse()
+    // Arcs meet end to start; the shared point is kept once.
+    for (let q = ring.length ? 1 : 0; q < arc.length; q++) ring.push(arc[q]!)
+  }
+  return ring
+}
+
+/** The outlines on the unit sphere. */
+export function toWorld(o: Outlines): World {
+  const arcs = o.arcs.map(arc => arc.map(([lat, lon]) => latLonToVector3(lat, lon)))
+  return { arcs, polygons: o.polygons.map(rings => rings.map(r => joinRing(arcs, r))) }
+}
+
+export const decodeWorld = (bytes: Uint8Array): World => toWorld(decodeOutlines(bytes))
 
 /** Parallels every 15 degrees from -75 to 75, meridians every 15 from -180. */
 export function graticule(): P3[][] {

@@ -1,10 +1,11 @@
 {
   "name": "@cyberspace/apps",
-  "version": "0.9.9",
+  "version": "1.0.0",
   "description": "Cyberspace network programs: login, finger, feed, circ.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./data": "./src/data.ts"
   },
   "dependencies": {
     "@cyberspace/compat": "workspace:*",

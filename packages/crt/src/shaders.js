@@ -116,6 +116,8 @@ uniform vec3 uPhosphor;
 uniform float uFill, uCurve, uBloomAmt, uMaskAmt, uMaskPitch, uVignette;
 uniform float uNoise, uFlicker, uRoll, uRollPhase, uChroma, uBrightness, uAmbient, uBg, uGlass;
 uniform float uNoiseStreak, uSnow;
+// Width over height of the faceplate.
+uniform float uAspect;
 out vec4 fragColor;
 
 // Integer bit mixing rather than fract(sin(dot(...))). The sine hash is smooth,
@@ -148,12 +150,12 @@ float roundedBox(vec2 p, vec2 b, float r) {
 }
 
 void main() {
-  // Normalised so the 4:3 faceplate fits the narrow axis. At or above 4:3 this
-  // is the height; below it the width binds, which stops a narrow canvas
-  // cropping the ends off every line.
-  float s = min(uRes.x / (4.0 / 3.0), uRes.y);
+  // Normalised so the faceplate fits the narrow axis. On a canvas at or above
+  // the face's aspect this is the height; below it the width binds, which stops
+  // a narrow canvas cropping the ends off every line.
+  float s = min(uRes.x / uAspect, uRes.y);
   vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / s * 2.0;
-  vec2 halfSz = vec2(uFill * 4.0 / 3.0, uFill);
+  vec2 halfSz = vec2(uFill * uAspect, uFill);
 
   vec2 q = p / halfSz;
   vec2 uv = warp(q, uCurve);

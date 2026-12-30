@@ -379,3 +379,21 @@
 - Home sync after a password change: `login` and `sync` ask for the previous password, three tries, and explain a locked home
 - `login` with the previous password lost: discard the synced home and start a new key
 - `login`: two-factor code
+
+## v1.0
+
+- Standby: Console or Terminal, by tap or `C` and `T`, the last one used selected
+- Console
+    - Full-screen CRT in the shape of the screen, for touch, mouse and keyboard
+    - Board: member map, inbox, cIRC, C-Mail, feed, program tiles
+    - Inbox: notifications and unread C-Mail, Read all
+    - Feed: records, position tape, new entries, threads, replies
+    - cIRC: rooms on a tuner, trace of the last hour
+    - C-Mail: mailbox and threads
+    - Globe: drag to turn, tap a pin for the member's card, C-Mail
+    - Write: entries and replies, arm key before an entry is sent, drafts kept
+    - Wide layout from tablet size up: board with the map across, one row of modules on `1` to `8`
+    - Arrows and `Tab` move, `Enter` opens, `ESC` goes back, `F1` Config
+    - Programs open in the terminal and return to the console when they end
+- `console` in the terminal, the switcher and `launch`
+- `publish`: new programs, new versions and restores for supporters only

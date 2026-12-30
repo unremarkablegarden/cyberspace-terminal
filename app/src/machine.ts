@@ -42,6 +42,8 @@ export interface HostPrograms {
   config: Program
   /** The program list, drawn on the CRT grid like the CMD-K switcher. */
   launch: Program
+  /** Shows the console in place of the terminal. */
+  console: Program
   /** `sudo rm -rf /`. Run only by sudo(1), not registered as a command. */
   doomsday: Program
 }
@@ -86,6 +88,7 @@ function registerPrograms(kernel: Kernel, { api, homeKey, snd, host, pictures, f
   kernel.register('chess', host.chess)
   kernel.register('config', host.config)
   kernel.register('launch', host.launch)
+  kernel.register('console', host.console)
   // A program's localStorage is a file in the home, so it syncs with it. JS
   // programs get it through the compat host; directory keeps its sort there.
   const storage = {

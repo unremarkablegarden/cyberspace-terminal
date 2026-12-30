@@ -7,7 +7,7 @@ import { SerializeAddon } from '@xterm/addon-serialize'
 import { mount, type CrtScreen } from '@cyberspace/crt'
 import { RENDER, GRID } from '@cyberspace/crt/config'
 import { Sound } from '@cyberspace/crt/audio'
-import { standby, strike, implode, Aborted } from '@cyberspace/crt/effects'
+import { standby, strike, implode, Aborted, type StandbyMenu } from '@cyberspace/crt/effects'
 import { bootSequence } from '@cyberspace/crt/boot'
 import { loadFamily, loadFallback, familyOf } from '@cyberspace/crt/fonts'
 import { Tty, bytes, type Proc, type Kernel } from '@cyberspace/kernel'
@@ -32,6 +32,7 @@ import { Chess } from './chess'
 import { PartyKitChessMultiplayer } from './chess/multiplayer'
 import { Launcher, launchables } from './launcher'
 import { NoticeBar } from './bar'
+import { Desk } from './desk'
 import { saverPrefs } from './prefs'
 import { Scrollback } from './scrollback'
 import { Keyboard } from './input'
@@ -68,6 +69,7 @@ let flushHome: () => Promise<void> = () => Promise.resolve()
 
 api.onAuthChange = user => {
   if (!user) bar.clear()
+  desk?.reset()
   const home = homeOf(user)
   ENV.USER = user ?? 'guest'
   ENV.HOME = home
@@ -143,11 +145,11 @@ const tty = new Tty((data, urgent) => {
 // comes back the other way, through the window paste handler below.
 tty.clipboard = text => { void navigator.clipboard?.writeText(text) }
 
-xt.onBell(() => snd.beep(880, 0.09))
+xt.onBell(() => { if (!desk?.open) snd.beep(880, 0.09) })
 // The reveal blip a kernel program asks for. See OSC_BLIP in kernel/tty.ts.
 xt.parser.registerOscHandler(777, data => {
   if (data !== 'blip') return false
-  snd.blip(1400)
+  if (!desk?.open) snd.blip(1400)
   return true
 })
 
@@ -161,10 +163,55 @@ let machine: Kernel | null = null
 let bootAbort: AbortController | null = null
 /** Set once the shell is reading the tty. Typing during the boot is discarded. */
 let live = false
-/** Non-null only while the machine sits in standby; any key aborts it. */
+/** Non-null only while the machine sits in standby; a key or a tap aborts it. */
 let standbyAbort: AbortController | null = null
 
-let screen: CrtScreen
+/** What the machine opens into. The last one used is kept, and a warm boot returns to it. */
+type Mode = 'console' | 'terminal'
+const MODES: Mode[] = ['console', 'terminal']
+/** First visit: the console on a phone, the terminal elsewhere. A machine used before there was a choice keeps its terminal. */
+const savedMode = store.get('mode', store.get('lastSeen', '') || !MOBILE ? 'terminal' : 'console')
+let mode: Mode = savedMode === 'console' ? 'console' : 'terminal'
+/** The choice on the standby screen. */
+const menu: StandbyMenu = { options: ['CONSOLE', 'TERMINAL'], selected: MODES.indexOf(mode) }
+let desk: Desk | null = null
+
+/** Show the console and boot into it from now on. */
+function openConsole(): void {
+  mode = 'console'
+  store.set('mode', mode)
+  void desk?.show()
+}
+
+/**
+ * A key or a press in standby. C and T choose, the arrows and Tab move, and any
+ * other key or a press off the menu takes the option already selected.
+ */
+function powerOn({ key, press }: { key?: string; press?: PointerEvent }): boolean {
+  if (!standbyAbort) return false
+  if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Tab') {
+    menu.selected = key === 'ArrowLeft' ? 0 : key === 'ArrowRight' ? 1 : 1 - menu.selected
+    menu.redraw?.()
+    return true
+  }
+  const letter = key?.toLowerCase()
+  if (letter === 'c') menu.selected = 0
+  else if (letter === 't') menu.selected = 1
+  else if (press) {
+    const b = canvas.getBoundingClientRect()
+    const p = screen.crt.locate((press.clientX - b.left) / b.width, (press.clientY - b.top) / b.height) as { x: number; y: number }
+    const { term } = screen
+    const at = menu.at?.(
+      Math.floor((p.x * term.w - term.padX) / term.advance), Math.floor((p.y * term.h - term.padY) / term.font.cellH)) ?? -1
+    if (at >= 0) menu.selected = at
+  }
+  mode = MODES[menu.selected]!
+  store.set('mode', mode)
+  standbyAbort.abort()
+  return true
+}
+
+let screen!: CrtScreen
 let config: ConfigBox | null = null
 let saver: Screensaver | null = null
 let doom: Doom | null = null
@@ -184,16 +231,21 @@ const bar = new NoticeBar(
 
 /** A notice from the service goes on the bar with the line that opens it, unless the program in front already shows it. */
 function announce(n: Notice): void {
-  if (noticeInView(n, machine?.jobs.fg?.line ?? null)) return
+  if (!desk?.open && noticeInView(n, machine?.jobs.fg?.line ?? null)) return
   void openLine(api, n).then(line => {
+    const seen = line && !n.id.startsWith(MAIL_ID) ? () => {
+      inbox?.seen()
+      void api.patch(`/v1/notifications/${encodeURIComponent(n.id)}`, {}).catch(() => {})
+    } : undefined
+    if (desk?.open) {
+      if (store.get('notices', 'on') !== 'off') desk.announce(n, noticeText(n), line, seen)
+      return
+    }
     bar.show({
       text: noticeText(n),
       line: line ?? 'inbox',
       // A C-Mail notice has no row on the server; cmail clears its own count.
-      onOpen: line && !n.id.startsWith(MAIL_ID) ? () => {
-        inbox?.seen()
-        void api.patch(`/v1/notifications/${encodeURIComponent(n.id)}`, {}).catch(() => {})
-      } : undefined,
+      onOpen: seen,
     })
   })
 }
@@ -223,19 +275,16 @@ const keyboard = new Keyboard({
   config: () => config,
   palette: () => palette,
   inbox: openInbox,
-  // The config box and the switcher first: they open over Chess.
-  overlay: () => (config?.open ? config : palette?.open ? palette : chess?.open ? chess : doom?.open ? doom : saver?.open ? saver : launcher?.open ? launcher : null),
+  // The console covers the terminal and everything drawn on it. Then the config
+  // box and the switcher: they open over Chess.
+  overlay: () => (desk?.open ? desk : config?.open ? config : palette?.open ? palette : chess?.open ? chess : doom?.open ? doom : saver?.open ? saver : launcher?.open ? launcher : null),
   activity: () => { lastActive = Date.now() },
   skipBoot: () => {
     if (!bootAbort) return false
     bootAbort.abort()
     return true
   },
-  powerOn: () => {
-    if (!standbyAbort) return false
-    standbyAbort.abort()
-    return true
-  },
+  powerOn,
   live: () => live,
   // A fresh press clears the window, so its echo does not bleep; a repeat opens
   // it, so the echo it causes does.
@@ -316,6 +365,14 @@ async function configProgram(p: Proc): Promise<number> {
   if (!config || grid.locked) { p.err('config: screen busy\n'); return 1 }
   config.toggle()
   await config.closed()
+  return 0
+}
+
+/** console(1): the console in place of the terminal. The shell keeps running under it. */
+async function consoleProgram(p: Proc): Promise<number> {
+  if (!p.tty) { p.err('console: not a tty\n'); return 1 }
+  await waitForDrain()
+  openConsole()
   return 0
 }
 
@@ -440,6 +497,21 @@ let last = 0
 const program = {
   async init(s: CrtScreen): Promise<void> {
     screen = s
+    desk = new Desk({
+      screen, snd, api,
+      inbox: () => inbox,
+      launch: launchLine,
+      busy: () => !!machine?.jobs.fg,
+      settings: () => {
+        config?.toggle()
+        return config?.closed() ?? Promise.resolve()
+      },
+      wake: () => keyboard.wake(),
+      onSwitch: up => {
+        document.documentElement.classList.toggle('console', up)
+        keyboard.softInput(!up)
+      },
+    }, document.getElementById('slot')!)
     void snd.load()
     void loadFallback(s.term)
 
@@ -467,6 +539,11 @@ const program = {
         : null),
     }), invite => {
       const from = invite.fromName || invite.fromUserId
+      if (desk?.open) {
+        // The invitation opens in the terminal, where Chess is drawn.
+        desk.announce(null, `${from} wants to play Chess`, 'chess', () => chess?.openInvite(invite))
+        return
+      }
       bar.show({
         text: `${from} wants to play Chess`,
         line: 'chess',
@@ -481,11 +558,12 @@ const program = {
       badge: name => !inbox ? 0 : name === 'inbox' ? inbox.total : name === 'cmail' ? inbox.mail : 0,
       authed: () => api.authed,
       config: () => config?.toggle(),
+      console: openConsole,
     })
     // The idle timer. Coarse on purpose: the timeout is in minutes.
     setInterval(() => {
       const prefs = saverPrefs()
-      if (!prefs.enabled || saver?.open) return
+      if (!prefs.enabled || saver?.open || desk?.open) return
       if (Date.now() - lastActive >= Math.max(1, prefs.minutes) * 60_000) void saver?.start()
     }, 5000)
 
@@ -505,7 +583,7 @@ const program = {
       snd,
       host: {
         shutdown: shutdownProgram, reboot: rebootProgram, reset: resetProgram, screensaver: screensaverProgram,
-        doom: p => doom!.run(p), chess: chessProgram, config: configProgram, launch: launchProgram,
+        doom: p => doom!.run(p), chess: chessProgram, config: configProgram, launch: launchProgram, console: consoleProgram,
         doomsday: doomsdayProgram({ screen: s, snd, tx, drained: waitForDrain, reboot: coldReboot }),
       },
       // Image decoding is faceplate-only, and the metrics depend on the font
@@ -538,11 +616,11 @@ const program = {
       // One lock across standby and the boot: unlocking between them would let
       // a few frames of pty sync and a blinking cursor onto a dark screen.
       await withGrid(async () => {
-        // Standby until a key or a tap. An AudioContext unlocks only on a user
+        // Standby until a choice is made. An AudioContext unlocks only on a user
         // gesture, so a cold boot taken unprompted plays none of its sequence.
-        // The picture takes two thirds of the free rows; the four rows of text sit under it.
-        const grid = await standbyArt(s.term, '/standby.png', s.term.cols, Math.floor((s.term.rows - 6) * 2 / 3)).catch(() => undefined)
-        await standby(s.term, gate.signal, grid?.art)
+        // The picture takes two thirds of the free rows; the four rows of text and the four of the menu sit under it.
+        const grid = await standbyArt(s.term, '/standby.png', s.term.cols, Math.floor((s.term.rows - 10) * 2 / 3)).catch(() => undefined)
+        await standby(s.term, gate.signal, grid?.art, menu)
         grid?.release()
         standbyAbort = null
         bootAbort = abort
@@ -567,6 +645,9 @@ const program = {
     }
     store.set('lastSeen', String(Date.now()))
     booted()
+    // Before the session resumes: the board says so while it waits.
+    if (mode === 'console') void desk?.show()
+    else keyboard.softInput(true)
 
     const kernel = await kernelP
     // The identity must resolve before loadSession runs: a parked scrollback is
@@ -611,12 +692,13 @@ const program = {
   },
 
   frame(s: CrtScreen, t: number): void {
+    desk?.frame(performance.now())
     // `t` is seconds since boot; Baud.drain takes milliseconds.
     const dt = last ? (t - last) * 1000 : 0
     last = t
     if (!grid.locked && !halted) {
       // drain() returns program output only, so echo does not trigger the blip.
-      if (tx.drain(dt) > 0) snd.blip(1400)
+      if (tx.drain(dt) > 0 && !desk?.open) snd.blip(1400)
       scroll.clamp()
       syncTerm(xt, s.term, scroll.back)
       if (live && scroll.back === 0) bar.paint(s.term, performance.now())
@@ -662,6 +744,8 @@ document.addEventListener('visibilitychange', () => {
 })
 
 window.addEventListener('paste', e => {
+  // The console's own input takes the paste.
+  if (desk?.open) return
   const text = e.clipboardData?.getData('text')
   if (!text) return
   e.preventDefault()
@@ -670,8 +754,8 @@ window.addEventListener('paste', e => {
 // Copy and cut are handled from the keyboard, through tty.copy above. The screen
 // is a canvas with no DOM selection, so the browser's own copy would overwrite
 // the clipboard with an empty string; refuse it and let the tty path write.
-window.addEventListener('copy', e => e.preventDefault())
-window.addEventListener('cut', e => e.preventDefault())
+window.addEventListener('copy', e => { if (!desk?.open) e.preventDefault() })
+window.addEventListener('cut', e => { if (!desk?.open) e.preventDefault() })
 // iPad Safari fires no paste event unless an editable element has focus, and
 // the tablet wires no soft-keyboard field. A hidden field holds focus so Cmd+V
 // raises the paste event above; keys still bubble to the window handler, and
@@ -686,14 +770,24 @@ if (TABLET) {
   field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none'
   document.body.appendChild(field)
   field.addEventListener('beforeinput', e => e.preventDefault())
-  field.addEventListener('blur', () => setTimeout(() => field.focus(), 0))
-  window.addEventListener('pointerup', () => field.focus())
+  const focus = (): void => { if (!desk?.open) field.focus() }
+  field.addEventListener('blur', () => setTimeout(focus, 0))
+  window.addEventListener('pointerup', focus)
   field.focus()
 }
 
 const canvas = document.getElementById('tube') as HTMLCanvasElement
 
+/** Start a line as a job for the console. False while no shell is reading. */
+function launchLine(line: string): boolean {
+  if (!machine || !live || halted) return false
+  void machine.jobs.switchTo({ launch: line })
+  return true
+}
+
 try {
+  // Off until the terminal is chosen; see softInput().
+  keyboard.softInput(false)
   await mount(canvas, program)
   if (MOBILE || ANDROID_TABLET) {
     document.documentElement.classList.add('phone')
@@ -708,7 +802,7 @@ try {
       paste: text => keyboard.paste(text),
     })
     keyboard.wireSoftKeyboard(document.getElementById('slot')!, () => keys.takeCtrl())
-  } else canvas.addEventListener('pointerdown', () => { saver?.stop(); keyboard.pointer() })
+  } else canvas.addEventListener('pointerdown', e => { saver?.stop(); keyboard.pointer(e) })
 } catch (err) {
   const fault = document.getElementById('fault')!
   fault.style.display = 'block'

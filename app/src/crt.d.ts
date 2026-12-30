@@ -5,6 +5,8 @@ declare module '@cyberspace/crt' {
     term: any
     crt: any
     canvas: HTMLCanvasElement
+    /** Show another grid on the tube, or `term` again with null. */
+    show(view: { term: unknown; aspect: number; params?: Record<string, number> } | null): void
   }
   export function mount(canvas: HTMLCanvasElement, program: unknown): Promise<CrtScreen>
 }
@@ -33,6 +35,18 @@ declare module '@cyberspace/crt/term' {
     writeln(str?: string, attr?: number): void
     newline(): void
     scrollView(delta: number): boolean
+  }
+  export class Term extends CellGrid {
+    constructor(font: { cellW: number; cellH: number }, cols?: number, rows?: number, padX?: number, padY?: number)
+    bold: unknown
+    italic: unknown
+    fallback: unknown
+    padX: number
+    padY: number
+    w: number
+    h: number
+    fb: Uint8Array
+    raster(): void
   }
   export const NORMAL: number
   export const BRIGHT: number

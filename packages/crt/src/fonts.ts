@@ -62,7 +62,7 @@ export function familyOf(name: string): FontFamily {
   return FAMILIES.find(f => f.name === name) ?? FAMILIES[0]
 }
 
-async function fetchFont(url: string) {
+export async function fetchFont(url: string) {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`font ${url}: ${res.status}`)
   return parseBDF(await res.text())

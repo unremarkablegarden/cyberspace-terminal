@@ -25,14 +25,16 @@ export const NEEDS_LOGIN = new Set(['feed', 'circ', 'cmail', 'inbox', 'directory
 const TITLE = 'PROGRAMS'
 const GAP = 2
 
-type Row = { kind: 'job'; job: Job } | { kind: 'launch'; name: string } | { kind: 'shell' } | { kind: 'config' }
+type Row = { kind: 'job'; job: Job } | { kind: 'launch'; name: string } | { kind: 'shell' } | { kind: 'config' } | { kind: 'console' }
 
 export interface PaletteHooks {
   /** Unread items behind a program, by command word; drawn after its name. */
   badge?: (name: string) => number
   authed?: () => boolean
-  /** The config box, the last row. */
+  /** The config box. */
   config?: () => void
+  /** The console, the last row. */
+  console?: () => void
 }
 
 export class JobPalette implements Overlay {
@@ -106,6 +108,7 @@ export class JobPalette implements Overlay {
     }
     this.rows.push({ kind: 'shell' })
     if (this.hooks.config) this.rows.push({ kind: 'config' })
+    if (this.hooks.console) this.rows.push({ kind: 'console' })
     this.items = this.rows.map((r, i) => this.text(r, i))
   }
 
@@ -154,6 +157,7 @@ export class JobPalette implements Overlay {
         if (r.kind === 'job') { if (r.job !== jobs.fg) void jobs.switchTo(r.job) }
         else if (r.kind === 'launch') void jobs.switchTo({ launch: r.name })
         else if (r.kind === 'config') this.hooks.config?.()
+        else if (r.kind === 'console') this.hooks.console?.()
         else void jobs.switchTo('shell')
       },
     })
@@ -218,6 +222,7 @@ export class JobPalette implements Overlay {
   private label(r: Row): string {
     if (r.kind === 'shell') return 'shell'
     if (r.kind === 'config') return 'config'
+    if (r.kind === 'console') return 'console'
     const line = r.kind === 'job' ? r.job.line : r.name
     const n = this.badge(r.kind === 'job' ? r.job.name : r.name)
     return n > 0 ? `${line} (${n > 99 ? '99+' : n})` : line

@@ -15,6 +15,7 @@
 
 import { SCREEN, PHOSPHORS, PHOSPHOR } from '../config.js'
 import { VERT, SPOT_H, BEAM, BLUR, COMPOSITE } from './shaders.js'
+import { FACE_ASPECT } from './term.js'
 
 /**
  * Period of the shader clock, in seconds. Wrapped on the CPU in double
@@ -64,6 +65,10 @@ export class CRT {
     this.cw = srcW * superSample
     this.ch = srcH * superSample
     this.params = { ...SCREEN, ...(params ?? {}) }
+    /** Uniform values laid over `params` while set. A view uses it; see Screen.show(). */
+    this.overrides = null
+    /** Width over height of the faceplate. */
+    this.aspect = FACE_ASPECT
     this.phosphor = PHOSPHORS[PHOSPHOR]
     this.dpr = 1
 
@@ -268,11 +273,26 @@ export class CRT {
     gl.uniform1i(prog.u[name], slot)
   }
 
+  /**
+   * Where a point on the canvas falls on the raster, as fractions of its width
+   * and height from the top left. x and y are fractions of the canvas box. The
+   * same mapping as the composite shader's warp(); outside 0..1 is off the raster.
+   */
+  locate(x, y) {
+    const P = this.overrides ? { ...this.params, ...this.overrides } : this.params
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1
+    const s = Math.min(w / this.aspect, h)
+    const qx = (x - 0.5) * w / s * 2 / (P.fill * this.aspect)
+    const qy = (y - 0.5) * h / s * 2 / P.fill
+    const k = (1 + P.curve * (qx * qx + qy * qy)) / (1 + 2 * P.curve)
+    return { x: 0.5 + 0.5 * qx * k, y: 0.5 + 0.5 * qy * k }
+  }
+
   /** @param {number} time seconds since start. */
   render(time) {
     if (this.disposed) return
     const gl = this.gl
-    const P = this.params
+    const P = this.overrides ? { ...this.params, ...this.overrides } : this.params
     gl.bindVertexArray(this.vao)
 
     // --- horizontal spot convolution, at source resolution ---
@@ -349,6 +369,7 @@ export class CRT {
     gl.uniform1f(u.uAmbient, P.ambient)
     gl.uniform1f(u.uBg, P.bg)
     gl.uniform1f(u.uGlass, P.glass)
+    gl.uniform1f(u.uAspect, this.aspect)
     this.draw()
   }
 

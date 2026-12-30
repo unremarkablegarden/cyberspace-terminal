@@ -5,9 +5,12 @@ persistent local filesystem, wasm programs. Part of
 [Cyberspace](https://cyberspace.online). Runs at
 [terminal.cyberspace.online](https://terminal.cyberspace.online).
 
+Two front ends on one machine: the terminal, and the console, a full-screen board of tiles and dials for touch, mouse or keyboard. Standby asks which one to start.
+
 No account required. Guest machines are fully local. `login` connects to the
 Cyberspace API.
 
+- Console: member map, inbox, feed, cIRC, C-Mail and globe as screens to tap; `console` opens it from the shell
 - Shell: pipelines, redirection, globs, `$?`, history, tab completion,
   job control (`^Z`, `fg`, `ps`, `kill`; `CMD-K`/`CTRL-K` switches programs)
 - Filesystem: ZenFS on OPFS; the home directory persists in the browser, and
@@ -56,6 +59,7 @@ To boot a deck straight into the terminal: Settings > Apps > Default apps > Home
 | `packages/tui` | Full-screen program toolkit, image rasterisers |
 | `packages/compat` | Host for JS user programs |
 | `apps/cyberspace` | Network programs and API client |
+| `apps/console` | The console's screens |
 | `app` | Site entry: boots the machine, drives the display |
 | `android` | Android app (Trusted Web Activity); build and release in its README |
 | `tools` | Repo tooling, sources for bundled wasm programs |
