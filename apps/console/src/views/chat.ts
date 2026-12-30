@@ -331,8 +331,8 @@ export class RoomView extends LogView {
   override actions(): Action[] {
     const at = this.rooms.findIndex(r => r.id === this.room?.id)
     return [
-      { text: 'ROOMS', act: () => this.c.push(new RoomsView(this.c, this.rooms, r => { this.want = r.slug })) },
-      { text: 'NEXT', off: at < 0 || this.rooms.length < 2, act: () => (at === this.rooms.length - 1 ? this.tune(-at) : this.tune(1)) },
+      { text: 'ROOMS', icon: 'ROOMS', act: () => this.c.push(new RoomsView(this.c, this.rooms, r => { this.want = r.slug })) },
+      { text: 'NEXT', icon: 'RIGHT', off: at < 0 || this.rooms.length < 2, act: () => (at === this.rooms.length - 1 ? this.tune(-at) : this.tune(1)) },
     ]
   }
 
@@ -446,8 +446,8 @@ export class MailView extends View {
 
   override actions(): Action[] {
     return [
-      { text: 'MEMBERS', act: () => this.c.go('GLOBE') },
-      { text: 'RELOAD', act: () => { void this.load() } },
+      { text: 'MEMBERS', icon: 'MEMBER', act: () => this.c.go('GLOBE') },
+      { text: 'RELOAD', icon: 'RELOAD', act: () => { void this.load() } },
     ]
   }
 
@@ -503,8 +503,8 @@ export class MailThreadView extends LogView {
 
   override actions(): Action[] {
     return [
-      { text: 'SEND', off: !this.text.value.trim(), act: () => this.submit() },
-      { text: 'MEMBER', act: () => this.c.push(new MemberView(this.c, this.who)) },
+      { text: 'SEND', icon: 'SEND', off: !this.text.value.trim(), act: () => this.submit() },
+      { text: 'MEMBER', icon: 'MEMBER', act: () => this.c.push(new MemberView(this.c, this.who)) },
     ]
   }
 

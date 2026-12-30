@@ -166,13 +166,13 @@ export class GlobeView extends View {
     const none = !this.c.pins.length
     if (!pin) {
       return [
-        { text: 'RANDOM', off: none, act: () => this.select(Math.floor(Math.random() * this.c.pins.length)) },
-        { text: 'MEMBERS', act: () => this.c.members() },
+        { text: 'RANDOM', icon: 'RANDOM', off: none, act: () => this.select(Math.floor(Math.random() * this.c.pins.length)) },
+        { text: 'MEMBERS', icon: 'MEMBER', act: () => this.c.members() },
       ]
     }
     return [
-      { text: 'C-MAIL', act: () => mail(this.c, pin.username) },
-      { text: 'MEMBER', act: () => this.c.push(new MemberView(this.c, pin.username)) },
+      { text: 'C-MAIL', icon: 'MAIL', act: () => mail(this.c, pin.username) },
+      { text: 'MEMBER', icon: 'MEMBER', act: () => this.c.push(new MemberView(this.c, pin.username)) },
     ]
   }
 
@@ -226,8 +226,8 @@ export class GlobeView extends View {
     }
     if (pins.length) {
       const y = side.y + side.h - 3, kw = side.w >> 1
-      p.key('prev', { x: side.x, y, w: kw, h: 3 }, 'PREV', () => this.select(this.sel < 0 ? -1 : this.sel - 1))
-      p.key('next', { x: side.x + kw, y, w: kw, h: 3 }, 'NEXT', () => this.select(this.sel + 1))
+      p.key('prev', { x: side.x, y, w: kw, h: 3 }, '', () => this.select(this.sel < 0 ? -1 : this.sel - 1), { icon: 'LEFT' })
+      p.key('next', { x: side.x + kw, y, w: kw, h: 3 }, '', () => this.select(this.sel + 1), { icon: 'RIGHT' })
     }
   }
 }
@@ -326,11 +326,11 @@ export class MemberView extends View {
 
   override actions(): Action[] {
     if (this.who === this.c.me) {
-      return [{ text: this.sure ? 'CONFIRM' : 'LOGOUT', plain: !this.sure, off: !!this.status, act: () => { if (!this.status) void this.logout() } }]
+      return [{ text: this.sure ? 'CONFIRM' : 'LOGOUT', filled: this.sure, off: !!this.status, act: () => { if (!this.status) void this.logout() } }]
     }
     return [
-      { text: 'C-MAIL', act: () => mail(this.c, this.who) },
-      { text: 'INDEX', act: () => this.c.go('INDEX') },
+      { text: 'C-MAIL', icon: 'MAIL', act: () => mail(this.c, this.who) },
+      { text: 'INDEX', icon: 'INDEX', act: () => this.c.go('INDEX') },
     ]
   }
 

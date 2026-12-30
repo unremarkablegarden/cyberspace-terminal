@@ -141,8 +141,8 @@ export class FeedView extends View {
   override actions(): Action[] {
     const n = this.queued.length
     return [
-      n ? { text: `${n} NEW`, act: () => this.take() } : { text: 'WRITE', act: () => this.c.push(new WriteView(this.c, { kind: 'post' })) },
-      { text: 'TOP', act: () => { this.scroll = 0; this.c.redraw() }, off: this.scroll === 0 },
+      n ? { text: `${n} NEW`, act: () => this.take() } : { text: 'WRITE', icon: 'WRITE', act: () => this.c.push(new WriteView(this.c, { kind: 'post' })) },
+      { text: 'TOP', icon: 'TOP', act: () => { this.scroll = 0; this.c.redraw() }, off: this.scroll === 0 },
     ]
   }
 
@@ -192,8 +192,8 @@ export class FeedView extends View {
       const to = this.tops[Math.max(0, Math.min(this.tops.length - 1, this.current + by))] ?? 0
       if (!this.c.scrollBy(to - this.scroll)) this.c.snd.beep(220, 0.04)
     }
-    p.key('up', { x: 0, y: 0, w: RAIL, h: 3 }, '▲', () => step(-1))
-    p.key('down', { x: 0, y: h - 3, w: RAIL, h: 3 }, '▼', () => step(1))
+    p.key('up', { x: 0, y: 0, w: RAIL, h: 3 }, '', () => step(-1), { icon: 'UP' })
+    p.key('down', { x: 0, y: h - 3, w: RAIL, h: 3 }, '', () => step(1), { icon: 'DOWN' })
     for (const k of p.hits) k.pointer = true
     if (h < 12) return
     const tape = { x: 0, y: 3, w: RAIL, h: h - 6 }
@@ -285,8 +285,8 @@ export class ThreadView extends View {
     const e = this.entry
     if (!e) return []
     return [
-      { text: 'REPLY', off: e.noReply, act: () => (e.noReply ? this.c.snd.beep(220, 0.04) : this.write(e)) },
-      { text: 'MEMBER', act: () => this.c.push(new MemberView(this.c, e.username)) },
+      { text: 'REPLY', icon: 'REPLY', off: e.noReply, act: () => (e.noReply ? this.c.snd.beep(220, 0.04) : this.write(e)) },
+      { text: 'MEMBER', icon: 'MEMBER', act: () => this.c.push(new MemberView(this.c, e.username)) },
     ]
   }
 

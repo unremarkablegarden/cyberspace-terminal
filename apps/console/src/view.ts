@@ -3,17 +3,20 @@
 
 import type { Console } from './console.js'
 import type { Notice } from '@cyberspace/apps'
+import type { KeyIcon } from './keyicons.js'
 import type { Page } from './page.js'
 
 export type Module = 'INDEX' | 'INBOX' | 'FEED' | 'cIRC' | 'C-MAIL' | 'GLOBE' | 'WRITE' | 'CONFIG'
 
 export interface Action {
   text: string
+  /** Drawn beside the text where the row has room. */
+  icon?: KeyIcon
   act(): void
   /** Drawn dim. It still answers, with the refusal tone. */
   off?: boolean
-  /** Framed even in the main place: the screen has its main key elsewhere. */
-  plain?: boolean
+  /** Unset, the main one is filled and the other framed. */
+  filled?: boolean
 }
 
 /** The text a view takes. The host edits it in a real input and hands back the value. */

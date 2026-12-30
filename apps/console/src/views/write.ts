@@ -41,10 +41,10 @@ export class WriteView extends TextAreaView {
   }
 
   override actions(): Action[] {
-    const clear: Action = { text: 'CLEAR', off: !this.body.value, plain: true, act: () => this.clear() }
+    const clear: Action = { text: 'CLEAR', off: !this.body.value, filled: false, act: () => this.clear() }
     // An entry is sent from the transmitter.
-    if (this.to.kind === 'post') return [clear, { text: 'FEED', act: () => this.c.go('FEED') }]
-    return [{ text: 'SEND', off: !this.ready, act: () => { void this.send() } }, clear]
+    if (this.to.kind === 'post') return [clear, { text: 'FEED', icon: 'FEED', act: () => this.c.go('FEED') }]
+    return [{ text: 'SEND', icon: 'SEND', off: !this.ready, act: () => { void this.send() } }, clear]
   }
 
   private get ready(): boolean {

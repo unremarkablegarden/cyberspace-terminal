@@ -83,7 +83,7 @@ export class BoardView extends View {
     // The wide layout has both as keys of the module row.
     if (c.wide) return []
     if (!c.api.authed) return [{ text: 'LOGIN', act: () => c.login() }]
-    return [{ text: 'WRITE', act: () => c.go('WRITE') }, { text: 'PROFILE', act: () => c.profile() }]
+    return [{ text: 'WRITE', icon: 'WRITE', act: () => c.go('WRITE') }, { text: 'PROFILE', icon: 'MEMBER', act: () => c.profile() }]
   }
 
   private mapRows(p: { cw: number; ch: number }, cols: number): number {

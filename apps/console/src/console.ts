@@ -17,9 +17,10 @@ import type { ChatSound, GlobePin, Outlines } from '@cyberspace/apps/data'
 import type { KeyInput, Rect, Span } from '@cyberspace/tui'
 import { BOLD, DIM, NORMAL, Page, type Drag, type Face, type Hit } from './page.js'
 import { Atlas } from './map.js'
+import type { KeyIcon } from './keyicons.js'
 import { ChessTable, type ChessDeps, type ParkedGame } from './chess.js'
 import { Ties } from './ties.js'
-import type { Module, Place, TextSpec, View } from './view.js'
+import type { Action, Module, Place, TextSpec, View } from './view.js'
 import { BoardView } from './views/board.js'
 import { ChessView } from './views/chess.js'
 import { ConfigView } from './views/config.js'
@@ -45,6 +46,9 @@ const SPIN_MS = 80
 const PINS_MS = 10 * 60_000
 
 const MODULES: Module[] = ['INDEX', 'INBOX', 'FEED', 'cIRC', 'C-MAIL', 'GLOBE', 'WRITE', 'CONFIG']
+const MODULE_ICONS: Record<Module, KeyIcon> = {
+  INDEX: 'INDEX', INBOX: 'INBOX', FEED: 'FEED', cIRC: 'ROOMS', 'C-MAIL': 'MAIL', GLOBE: 'GLOBE', WRITE: 'WRITE', CONFIG: 'CONFIG',
+}
 /** Modules that show a member's own data. */
 const NEEDS_LOGIN = new Set<Module>(['INBOX', 'FEED', 'cIRC', 'C-MAIL', 'WRITE'])
 
@@ -426,23 +430,23 @@ export class Console {
     if (extra) {
       const p = this.region((cols - COLUMN) >> 1, rows - KEY_ROWS * 2, COLUMN, KEY_ROWS, KEY_ROWS, 0).page
       p.keys(0, KEY_ROWS, [
-        ...(this.stack.length > 2 ? [{ id: 'back', text: 'BACK', act: () => this.back() }] : []),
-        ...actions.map((a, i) => ({ id: `act${i}`, text: a.text, act: () => a.act(), filled: i === 0 && !a.off && !a.plain, off: a.off })),
+        ...(this.stack.length > 2 ? [{ id: 'back', text: 'BACK', icon: 'LEFT' as const, act: () => this.back() }] : []),
+        ...actions.map((a, i) => ({ id: `act${i}`, text: a.text, icon: a.icon, act: () => a.act(), filled: !a.off && (a.filled ?? i === 0), off: a.off })),
       ])
     }
     const nav = this.region(0, rows - KEY_ROWS, cols, KEY_ROWS, KEY_ROWS, 0).page
     if (this.wide) {
       nav.keys(0, KEY_ROWS, MODULES.map(m => ({
-        id: `nav${m}`, text: m, act: () => this.go(m), filled: m === v.module,
+        id: `nav${m}`, text: m, icon: MODULE_ICONS[m], act: () => this.go(m), filled: m === v.module,
       })))
     } else {
       const deep = this.stack.length > 2
       const home = this.stack.length === 1
       // The keys share the row. Places stay blank only while a view loads, so its keys do not move.
-      const slots = (actions.length || v.loading ? (actions.length === 1 ? [0] : [0, 1]) : []).map(i => actions[i] ?? { text: '', act: () => {}, off: true })
+      const slots = (actions.length || v.loading ? (actions.length === 1 ? [0] : [0, 1]) : []).map(i => actions[i] ?? { text: '', act: () => {}, off: true } as Action)
       nav.keys(0, KEY_ROWS, [
-        ...(home ? [] : [{ id: 'back', text: deep ? 'BACK' : 'INDEX', act: () => (deep ? this.back() : this.go('INDEX')) }]),
-        ...slots.map((a, i) => ({ id: `act${i}`, text: a.text, act: () => a.act(), filled: i === 0 && !a.off && !a.plain, off: a.off })),
+        ...(home ? [] : [{ id: 'back', text: deep ? 'BACK' : 'INDEX', icon: deep ? 'LEFT' as const : 'INDEX' as const, act: () => (deep ? this.back() : this.go('INDEX')) }]),
+        ...slots.map((a, i) => ({ id: `act${i}`, text: a.text, icon: a.icon, act: () => a.act(), filled: !a.off && (a.filled ?? i === 0), off: a.off })),
       ])
     }
 

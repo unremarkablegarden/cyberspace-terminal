@@ -77,7 +77,7 @@ export class FilesView extends View {
   }
 
   override actions(): Action[] {
-    return [{ text: 'NEW', off: !this.text!.value.trim(), act: () => this.submit() }]
+    return [{ text: 'NEW', icon: 'PLUS', off: !this.text!.value.trim(), act: () => this.submit() }]
   }
 
   override submit(): void {
@@ -151,6 +151,8 @@ export class EditView extends TextAreaView {
   override get mark(): string[] { return ['edit', this.path, this.fresh ? 'new' : ''] }
 
   private busy = false
+  /** REVERT was pressed once and shows CONFIRM. */
+  private sure = false
   /** Texts before and after this one, for UNDO and REDO. */
   private past: string[] = []
   private future: string[] = []
@@ -172,6 +174,7 @@ export class EditView extends TextAreaView {
 
   override typed(): void {
     this.status = ''
+    this.sure = false
     if (this.body.value !== this.now) this.record()
   }
 
@@ -191,8 +194,8 @@ export class EditView extends TextAreaView {
 
   override actions(): Action[] {
     return [
-      { text: 'SAVE', off: !this.modified || this.busy, act: () => { void this.save() } },
-      { text: 'REVERT', off: this.body.value === this.saved || this.busy, act: () => this.revert() },
+      { text: 'SAVE', filled: !this.sure, off: !this.modified || this.busy, act: () => { void this.save() } },
+      { text: this.sure ? 'CONFIRM' : 'REVERT', filled: this.sure, off: this.body.value === this.saved || this.busy, act: () => this.revert() },
     ]
   }
 
@@ -216,6 +219,7 @@ export class EditView extends TextAreaView {
     this.body.caret = Math.max(0, Math.min(value.length, caret))
     this.follow = true
     this.status = ''
+    this.sure = false
     this.c.redraw()
     this.c.deps.onField?.(true)
   }
@@ -231,6 +235,7 @@ export class EditView extends TextAreaView {
     this.finding = !this.finding
     this.text = this.finding ? this.find : this.body
     this.status = ''
+    this.sure = false
     this.c.redraw()
   }
 
@@ -255,18 +260,19 @@ export class EditView extends TextAreaView {
     if (this.finding) p.input({ x: 0, y: 0, w: p.cols, h: FIELD_H }, this.find, this.text === this.find, 'FIND')
     const move = (by: number) => (): void => this.set(this.body.value, this.body.caret + by)
     p.keys(this.finding ? FIELD_H : 0, KEY_H, [
-      { id: 'undo', text: 'UNDO', off: !this.past.length, act: () => this.step(this.past, this.future) },
-      { id: 'redo', text: 'REDO', off: !this.future.length, act: () => this.step(this.future, this.past) },
-      { id: 'tab', text: 'TAB', act: () => this.tab() },
-      { id: 'left', text: '←', act: move(-1) },
-      { id: 'right', text: '→', act: move(1) },
-      { id: 'find', text: 'FIND', filled: this.finding, act: () => this.toggleFind() },
+      { id: 'undo', text: '', icon: 'UNDO', off: !this.past.length, act: () => this.step(this.past, this.future) },
+      { id: 'redo', text: '', icon: 'REDO', off: !this.future.length, act: () => this.step(this.future, this.past) },
+      { id: 'tab', text: '', icon: 'TAB', act: () => this.tab() },
+      { id: 'left', text: '', icon: 'LEFT', act: move(-1) },
+      { id: 'right', text: '', icon: 'RIGHT', act: move(1) },
+      { id: 'find', text: '', icon: 'FIND', filled: this.finding, act: () => this.toggleFind() },
     ])
   }
 
   private async save(): Promise<void> {
     if (!this.modified || this.busy) { this.c.snd.beep(220, 0.04); return }
     const text = this.body.value
+    this.sure = false
     this.busy = this.loading = true
     this.c.redraw()
     try {
@@ -288,7 +294,7 @@ export class EditView extends TextAreaView {
   /** Two presses, since the draft goes. */
   private revert(): void {
     if (this.body.value === this.saved) { this.c.snd.beep(220, 0.04); return }
-    if (this.status !== 'REVERT AGAIN') { this.status = 'REVERT AGAIN'; this.c.redraw(); return }
+    if (!this.sure) { this.sure = true; this.status = ''; this.c.redraw(); return }
     this.typedAt = 0
     this.set(this.saved, this.body.caret)
     // UNDO brings the text back.

@@ -3,6 +3,7 @@
 // rows onto the tube's grid, so a page can be taller than the screen.
 
 import { CellGrid, NORMAL, BRIGHT, BOLD, DIM, MUTED } from '@cyberspace/crt/term'
+import { keyIcon, keyIconSize, type KeyIcon } from './keyicons.js'
 import type { TextSpec } from './view.js'
 import { frame, hline, label, plain, wrap, PixelCanvas, type Grid, type PixelFont, type Rect, type Span } from '@cyberspace/tui'
 
@@ -37,6 +38,18 @@ export interface Hit extends Rect {
   /** Left out of keyboard focus: a region with a control of its own elsewhere. */
   pointer?: boolean
 }
+
+export interface KeyLook {
+  filled?: boolean
+  /** Drawn dim. */
+  off?: boolean
+  /** Size of the text, in whole steps. */
+  scale?: number
+  icon?: KeyIcon
+}
+
+/** Pixels between a key's icon and its word. */
+const ICON_GAP = 7
 
 /** Pixel layers of one area: main, faint and ground, the planes of crt cellgrid.js putGlyph. */
 export type Layers = (main: PixelCanvas, faint: PixelCanvas, ground: PixelCanvas) => void
@@ -151,15 +164,27 @@ export class Page {
     }, attr)
   }
 
-  /** A key: framed, or filled for the main one. The label is centred to the pixel. */
-  key(id: string, r: Rect, text: string, act: () => void, opts: { filled?: boolean; off?: boolean; scale?: number } = {}): void {
-    const k = opts.scale ?? 1
+  /** Pixels a key's label takes: the word, the icon, or both with the gap between them. */
+  private labelW(text: string, icon?: KeyIcon, k = 1): number {
+    const word = [...text].length * (k === 1 ? this.cw : this.face.bold.cellW * k)
+    return word + (icon ? keyIconSize(icon)[0] + (text ? ICON_GAP : 0) : 0)
+  }
+
+  /** A key: framed, or filled for the main one. The label is centred to the pixel. With no text the icon stands alone. */
+  key(id: string, r: Rect, text: string, act: () => void, opts: KeyLook = {}): void {
+    const { icon, scale: k = 1 } = opts
     const s = [...text]
     const adv = k === 1 ? this.cw : this.face.bold.cellW * k
-    const x0 = (r.w * this.cw - s.length * adv) >> 1
+    const x0 = (r.w * this.cw - this.labelW(text, icon, k)) >> 1
     const y0 = (r.h * this.ch - this.ch * k) >> 1
+    const [iw, ih] = icon ? keyIconSize(icon) : [0, 0]
+    // An arrow to the right follows its word.
+    const after = icon === 'RIGHT'
+    const wordX = x0 + (icon && !after ? iw + ICON_GAP : 0)
+    const iconX = x0 + (after && text ? s.length * adv + ICON_GAP : 0)
     const ink = (ox: number, oy: number) => (c: PixelCanvas): void => {
-      s.forEach((ch, i) => glyph(c, x0 + i * adv - ox, y0 - oy, ch, this.face.bold, k))
+      s.forEach((ch, i) => glyph(c, wordX + i * adv - ox, y0 - oy, ch, this.face.bold, k))
+      if (icon) keyIcon(c, icon, iconX - ox, ((r.h * this.ch - ih) >> 1) - oy)
     }
     if (opts.filled) this.fill(r, ink(0, 0), DIM)
     else {
@@ -169,11 +194,18 @@ export class Page {
     this.hit(id, r, act)
   }
 
-  /** Equal keys side by side over the whole width. The width is expected to divide by the count. */
-  keys(y: number, h: number, list: { id: string; text: string; act: () => void; filled?: boolean; off?: boolean }[]): void {
+  /**
+   * Equal keys side by side over the whole width. The width is expected to divide by the count.
+   * When one word does not fit beside its icon, every word in the row goes without.
+   */
+  keys(y: number, h: number, list: (KeyLook & { id: string; text: string; act: () => void })[]): void {
     const w = Math.floor(this.cols / list.length)
-    // A place with no text is left blank and keeps the others in line.
-    list.forEach((k, i) => k.text && this.key(k.id, { x: i * w, y, w, h }, k.text, k.act, k))
+    const fits = list.every(k => !k.text || !k.icon || this.labelW(k.text, k.icon) <= (w - 2) * this.cw)
+    list.forEach((k, i) => {
+      // A place with no label is left blank and keeps the others in line.
+      if (!k.text && !k.icon) return
+      this.key(k.id, { x: i * w, y, w, h }, k.text, k.act, { ...k, icon: k.text && !fits ? undefined : k.icon })
+    })
   }
 
   /** Mark a region as holding the keyboard focus: its rule goes double, or its row inverse when it has none. */

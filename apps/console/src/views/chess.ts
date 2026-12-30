@@ -82,14 +82,14 @@ export class ChessView extends View {
   override actions(): Action[] {
     const { t } = this
     if (t.screen === 'menu') return [{ text: 'PLAY', act: () => t.start() }]
-    if (t.screen === 'lobby') return [{ text: 'SEND', off: !this.line.value.trim(), act: () => this.submit() }, { text: 'BACK', act: () => t.toMenu() }]
+    if (t.screen === 'lobby') return [{ text: 'SEND', icon: 'SEND', off: !this.line.value.trim(), act: () => this.submit() }, { text: 'BACK', icon: 'LEFT', act: () => t.toMenu() }]
     const out = (): void => { this.sure = false; if (t.online) t.toLobby(); else t.toMenu() }
-    if (t.watching) return [{ text: 'LEAVE', plain: true, act: out }]
+    if (t.watching) return [{ text: 'LEAVE', filled: false, act: out }]
     if (t.result.over) {
       return [t.online ? { text: 'REMATCH', act: () => t.rematch() } : { text: 'AGAIN', act: () => t.start() }, { text: 'LEAVE', act: out }]
     }
     // Leaving loses the game, so it takes two presses.
-    return [{ text: this.sure ? 'CONFIRM' : 'QUIT', plain: !this.sure, act: () => { if (this.sure) out(); else { this.sure = true; this.c.redraw() } } }]
+    return [{ text: this.sure ? 'CONFIRM' : 'QUIT', filled: this.sure, act: () => { if (this.sure) out(); else { this.sure = true; this.c.redraw() } } }]
   }
 
   // --- layout ---------------------------------------------------------------------

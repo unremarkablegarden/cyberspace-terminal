@@ -183,7 +183,7 @@ class TuneView extends View {
   }
 
   override actions(): Action[] {
-    return [{ text: 'RESET', plain: true, act: () => { this.spec.reset(); this.c.redraw() } }]
+    return [{ text: 'RESET', filled: false, act: () => { this.spec.reset(); this.c.redraw() } }]
   }
 
   private get top(): number { return this.note ? 1 : 0 }

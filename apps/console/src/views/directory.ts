@@ -96,13 +96,13 @@ export class DirectoryView extends View {
   override actions(): Action[] {
     return [
       {
-        text: LABEL[this.sort], plain: true, act: () => {
+        text: LABEL[this.sort], filled: false, act: () => {
           this.sort = SORTS[(SORTS.indexOf(this.sort) + 1) % SORTS.length]!
           this.seed = Math.floor(Math.random() * 2 ** 32)
           this.relist()
         },
       },
-      { text: 'TOP', off: !this.scroll, act: () => { this.scroll = 0; this.c.redraw() } },
+      { text: 'TOP', icon: 'TOP', off: !this.scroll, act: () => { this.scroll = 0; this.c.redraw() } },
     ]
   }
 

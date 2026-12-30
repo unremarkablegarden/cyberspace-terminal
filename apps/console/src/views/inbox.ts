@@ -64,7 +64,7 @@ export class InboxView extends View {
     const unread = this.rows.some(r => !r.read)
     return [
       { text: 'READ ALL', act: () => { void this.readAll() }, off: !unread },
-      { text: 'RELOAD', act: () => { this.scroll = 0; this.cursor = undefined; void this.load() } },
+      { text: 'RELOAD', icon: 'RELOAD', act: () => { this.scroll = 0; this.cursor = undefined; void this.load() } },
     ]
   }
 
