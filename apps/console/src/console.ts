@@ -450,7 +450,7 @@ export class Console {
       ])
     }
 
-    const mark = this.pressed?.hit.id ?? this.focusId
+    const mark = this.pressed ? !this.pressed.hit.unmarked && this.pressed.hit.id : this.focusId
     if (mark) {
       for (const r of this.regions) for (const h of r.page.hits) if (h.id === mark && !h.steer) r.page.focus(h)
     }

@@ -151,7 +151,7 @@ export class WriteView extends TextAreaView {
       say('SAFE', x - 2 * p.cw, y - r - 14 - p.ch)
       say('ARM', x + e + 4, y - e - 6)
     }, this.armed ? NORMAL : DIM)
-    p.hit('arm', { x: left, y: 1, w: 14, h: h - 2 }, arm)
+    p.hit('arm', { x: left, y: 1, w: 14, h: h - 2 }, arm, { unmarked: true })
     p.key('transmit', { x: left + 15, y: 2, w: 17, h: h - 4 }, 'TRANSMIT', send, { filled: this.ready, off: !this.ready, scale: 2 })
   }
 }

@@ -37,6 +37,8 @@ export interface Hit extends Rect {
   enter?(): void
   /** Left out of keyboard focus: a region with a control of its own elsewhere. */
   pointer?: boolean
+  /** Not marked while pressed. Keyboard focus still marks it. */
+  unmarked?: boolean
 }
 
 export interface KeyLook {
