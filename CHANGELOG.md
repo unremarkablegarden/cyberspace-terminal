@@ -405,6 +405,7 @@
     - Member's card: Follow, Poke, Mute, Block
     - Files and an editor: Undo, Redo, Tab, arrows, Find, unsaved text kept
     - Same screen after a refresh, with scroll position, unsent line and a chess game against the machine
+    - Masthead clock in local time (was UTC)
     - Config: keys, switches, faders and tuning bars for phosphor, screen, audio, notifications, sync
 - `console` in the terminal, the switcher and `launch`
 - Screensaver off by default

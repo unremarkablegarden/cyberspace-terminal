@@ -13,7 +13,7 @@ import type { CellGrid, Term } from '@cyberspace/crt/term'
 import type { ApiClient, HomeKey, InboxService, Notice } from '@cyberspace/apps'
 import type { Setting } from '@cyberspace/crt/settings'
 import type { ChessInvite } from '@cyberspace/apps/chess'
-import type { ChatSound, GlobePin, Outlines } from '@cyberspace/apps/data'
+import { hhmm, type ChatSound, type GlobePin, type Outlines } from '@cyberspace/apps/data'
 import type { KeyInput, Rect, Span } from '@cyberspace/tui'
 import { BOLD, DIM, NORMAL, Page, type Drag, type Face, type Hit } from './page.js'
 import { Atlas } from './map.js'
@@ -477,13 +477,12 @@ export class Console {
       p.hit('notice', { x: 0, y: 0, w: p.cols, h: 1 }, () => { this.notice = null; n.open() })
       return
     }
-    const utc = new Date().toISOString().slice(11, 16)
     const note = v.loading ? `${SPIN[this.spin]} LOADING` : v.status
     // The narrow index has a key for the profile.
     const me = this.wide && this.api.authed ? `@${this.me}` : ''
     const right: Span[] = [
       ...(me ? [{ text: me, attr: BOLD }, { text: '  ' }] : []),
-      ...(note ? [{ text: note + '  ' }] : [{ text: `${utc}Z  ` }]),
+      ...(note ? [{ text: note + '  ' }] : [{ text: `${hhmm()}  ` }]),
       ...(this.api.authed ? [{ text: ` COND ${this.condition} `, inverse: true, attr: DIM }] : [{ text: 'GUEST', attr: BOLD }]),
     ]
     p.masthead(v.title, right)

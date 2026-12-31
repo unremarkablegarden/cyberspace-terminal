@@ -8,7 +8,7 @@ export {
 export { loadFilter } from './feed.js'
 export { fetchProfile } from './bio.js'
 export { artLines, bodyOf, followList, hasStyle, roomViews, type MsgBody, type RoomViews } from './chatui.js'
-export { entryLines, mentions, narrowLines, systemLines, type ChatMessage, type ChatSound } from './chat.js'
+export { entryLines, hhmm, mentions, narrowLines, systemLines, type ChatMessage, type ChatSound } from './chat.js'
 export { routeSlash } from './slash.js'
 export { stripImages } from './feedutil.js'
 export {
