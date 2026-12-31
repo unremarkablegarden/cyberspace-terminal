@@ -12,9 +12,10 @@ const isolation = {
 // <img src=…> beacon cannot leave; the machine draws images to a canvas, never
 // an <img>. connect-src stays broad because view(1) and chat fetch images from
 // arbitrary hosts; user-program egress is bounded by the worker realm and a
-// brokered image capability, not by this header. Preview only: the dev server
+// brokered image capability, not by this header. frame-ancestors lets in the
+// Sprawl, whose computers run this page in a frame. Preview only: the dev server
 // keeps just the isolation headers so HMR's inline scripts and eval still run.
-const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self'; connect-src 'self' https: wss:; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self'; connect-src 'self' https: wss:; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors https://sprawl.cyberspace.online; form-action 'none'"
 
 export default defineConfig({
   // https on the LAN: OPFS and the isolation headers need a secure context,
